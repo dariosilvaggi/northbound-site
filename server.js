@@ -195,6 +195,14 @@ function newId() { return crypto.randomBytes(6).toString('hex'); }
 // ── Stripe webhook (raw body — must be BEFORE express.json()) ────
 
 // Email configuration
+// MAIL_FROM is what customers see. It must be an address the SMTP provider is
+// verified to send for, or the domain's DMARC policy sends the mail to spam.
+const MAIL_REPLY_TO = 'hello@northboundweekends.com';
+const MAIL_FROM = (() => {
+  const f = process.env.SMTP_FROM || process.env.SMTP_USER || '';
+  return f.includes('<') ? f : { name: 'NorthBound Weekends', address: f };
+})();
+
 const emailTransporter = process.env.SMTP_USER ? nodemailer.createTransport({
   host: process.env.SMTP_HOST || 'smtp.gmail.com',
   port: parseInt(process.env.SMTP_PORT) || 587,
@@ -225,10 +233,11 @@ async function sendBookingConfirmation(booking) {
     + '<li>Valid government-issued ID required at check-in</li>'
     + '<li>All attendees must be 19+</li>'
     + '<li>No refunds - all sales final</li></ul></div>'
-    + '<p style="color:#888;font-size:13px;text-align:center;">Questions? Contact info@northboundweekends.com</p></div>';
+    + '<p style="color:#888;font-size:13px;text-align:center;">Questions? Contact ' + MAIL_REPLY_TO + '</p></div>';
   try {
     await emailTransporter.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      from: MAIL_FROM,
+      replyTo: MAIL_REPLY_TO,
       to: booking.email,
       subject: 'Booking Confirmed - ' + (booking.eventName || 'NorthBound Weekends'),
       html: emailHtml
@@ -745,7 +754,7 @@ app.post('/api/rep-application', async (req, res) => {
         auth: { user: smtpUser, pass: smtpPass }
       });
       await transporter.sendMail({
-        from: '"NorthBound Weekends" <' + smtpUser + '>',
+        from: process.env.SMTP_FROM ? MAIL_FROM : '"NorthBound Weekends" <' + smtpUser + '>',
         to: 'northboundweekends@gmail.com',
         subject: 'New Rep Application: ' + name,
         html: '<h2>New Rep Application</h2>' +
