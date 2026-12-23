@@ -16,6 +16,13 @@ const pool = process.env.DATABASE_URL
   ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } })
   : null;
 
+// Stripe must return customers to the www host: the bare domain 404s on inner pages.
+const SITE_URL = (process.env.SITE_URL || 'https://www.northboundweekends.com')
+  .replace(/\/+$/, '')
+  .replace(/^https?:\/\/northboundweekends\.com/i, 'https://www.northboundweekends.com');
+
+const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -197,20 +204,21 @@ const emailTransporter = process.env.SMTP_USER ? nodemailer.createTransport({
 
 async function sendBookingConfirmation(booking) {
   if (!emailTransporter) { console.log('SMTP not configured - skipping confirmation email'); return; }
-  var attendeeList = (booking.attendees || []).map(function(a) { return '<li>' + (a.first || '') + ' ' + (a.last || '') + '</li>'; }).join('');
+  var attendeeList = (booking.attendees || []).map(function(a) { return '<li>' + esc(a.first) + ' ' + esc(a.last) + '</li>'; }).join('');
   var totalFormatted = booking.amountTotal ? '$' + (booking.amountTotal / 100).toFixed(2) : ('$' + (booking.price || '0'));
   var emailHtml = '<div style="max-width:600px;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;background:#0a0a14;color:#ffffff;padding:40px 30px;border-radius:12px;">'
     + '<div style="text-align:center;margin-bottom:30px;">'
     + '<h1 style="color:#d4a853;font-size:28px;margin:0;">Booking Confirmed</h1>'
     + '<p style="color:#ccc;margin-top:8px;">NorthBound Weekends</p></div>'
     + '<div style="background:#1a1a2e;padding:24px;border-radius:8px;margin-bottom:20px;">'
-    + '<h2 style="color:#d4a853;font-size:20px;margin:0 0 16px;">' + (booking.eventName || 'Event') + '</h2>'
-    + '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Guests:</strong> ' + (booking.guests || '') + '</p>'
+    + '<h2 style="color:#d4a853;font-size:20px;margin:0 0 16px;">' + esc(booking.eventName || 'Your weekend') + '</h2>'
+    + '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Guests:</strong> ' + esc(booking.guests) + '</p>'
+    + (booking.packageName ? '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Package:</strong> ' + esc(booking.packageName) + '</p>' : '')
     + '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Total Paid:</strong> ' + totalFormatted + '</p>'
-    + '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Booked By:</strong> ' + (booking.firstName || '') + ' ' + (booking.lastName || '') + '</p></div>'
-    + '<div style="background:#1a1a2e;padding:24px;border-radius:8px;margin-bottom:20px;">'
+    + '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Booked By:</strong> ' + esc(booking.firstName) + ' ' + esc(booking.lastName) + '</p></div>'
+    + (attendeeList ? '<div style="background:#1a1a2e;padding:24px;border-radius:8px;margin-bottom:20px;">'
     + '<h3 style="color:#d4a853;font-size:16px;margin:0 0 12px;">Attendees</h3>'
-    + '<ul style="color:#ccc;padding-left:20px;margin:0;">' + attendeeList + '</ul></div>'
+    + '<ul style="color:#ccc;padding-left:20px;margin:0;">' + attendeeList + '</ul></div>' : '')
     + '<div style="background:#2a1a1a;padding:16px;border-radius:8px;border-left:4px solid #d4a853;margin-bottom:20px;">'
     + '<p style="color:#ccc;margin:0;font-size:14px;"><strong style="color:#d4a853;">Reminders:</strong></p>'
     + '<ul style="color:#ccc;padding-left:20px;margin:8px 0 0;font-size:14px;">'
@@ -225,7 +233,7 @@ async function sendBookingConfirmation(booking) {
       subject: 'Booking Confirmed - ' + (booking.eventName || 'NorthBound Weekends'),
       html: emailHtml
     });
-    console.log('Confirmation email sent to', booking.email);
+    console.log('Confirmation email sent');
   } catch (err) {
     console.error('Email send failed:', err.message);
   }
@@ -254,7 +262,21 @@ app.post('/api/webhook/stripe', express.raw({ type: 'application/json' }), async
       status:    'paid',
       paidAt:    new Date().toISOString()
     });
-    console.log('Booking recorded:', s.id, s.customer_email);
+    console.log('Booking recorded:', s.id);
+    // Two checkout flows, two metadata shapes: event pages and the weekend booking modal.
+    const m = s.metadata || {};
+    let attendees = [];
+    try { attendees = JSON.parse(m.attendees || '[]'); } catch (e) {}
+    await sendBookingConfirmation({
+      eventName:   m.eventName || m.weekend,
+      packageName: m.packageName || '',
+      guests:      m.guests || m.travelers,
+      firstName:   m.firstName,
+      lastName:    m.lastName,
+      email:       s.customer_email || (s.customer_details && s.customer_details.email) || m.email,
+      amountTotal: s.amount_total,
+      attendees
+    });
   }
   res.json({ received: true });
 });
@@ -658,7 +680,7 @@ app.post('/api/checkout', async (req, res) => {
   const numTravelers = parseInt(travelers) || 1;
   const adminFeeMap  = { 2: 200, 3: 300, 4: 400 };
   const adminCents   = adminFeeMap[numTravelers] || 0;
-  const siteUrl      = process.env.SITE_URL || 'https://northboundweekends.com';
+  const siteUrl      = SITE_URL;
 
   const lineItems = [
     { price_data: { currency: 'usd', product_data: { name: `NorthBound Weekends — ${weekend}`, description: `${packageName} Package · ${numTravelers} traveler(s) · No refunds` }, unit_amount: baseCents }, quantity: 1 },
@@ -678,7 +700,7 @@ app.post('/api/checkout', async (req, res) => {
       customer_email: email,
       metadata: { tripId: String(tripId || ''), weekend, packageName, packagePrice: String(packagePrice || ''), travelers: String(numTravelers), firstName, lastName, phone, city, baseCents: String(baseCents), matCents: String(matCents), hstCents: String(hstCents), adminCents: String(adminCents) },
       success_url: `${siteUrl}/booking-success.html?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url:  `${siteUrl}/booking-cancel`,
+      cancel_url:  `${siteUrl}/booking-cancel.html`,
     });
     res.json({ url: s.url });
   } catch (err) {
@@ -847,7 +869,7 @@ app.post('/api/book/:event', express.urlencoded({extended:true}), async (req, re
   const hstCents = Math.round((baseCents + matCents) * 0.13);
   const adminFeeMap = { 2: 200, 3: 300, 4: 400 };
   const adminCents = adminFeeMap[guests] || 0;
-  const siteUrl = process.env.SITE_URL || 'https://northboundweekends.com';
+  const siteUrl = SITE_URL;
   const attendees = [];
   for (let i = 1; i <= guests; i++) {
     attendees.push({ first: req.body['guest' + i + 'First'] || '', last: req.body['guest' + i + 'Last'] || '' });
