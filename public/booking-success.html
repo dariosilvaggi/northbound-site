@@ -2,36 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Booking Confirmed — NorthBound Weekends</title>
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-body{background:#0a0a14;color:#fff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2rem}
-.container{text-align:center;max-width:600px}
-.checkmark{width:80px;height:80px;border-radius:50%;background:#d4a853;display:flex;align-items:center;justify-content:center;margin:0 auto 2rem;animation:pop .5s ease}
-.checkmark svg{width:40px;height:40px}
-@keyframes pop{0%{transform:scale(0)}70%{transform:scale(1.2)}100%{transform:scale(1)}}
-h1{font-size:2.5rem;margin-bottom:1rem;color:#d4a853}
-p{font-size:1.1rem;line-height:1.6;color:#ccc;margin-bottom:1rem}
-.hl{color:#d4a853;font-weight:600}
-.btn{display:inline-block;margin-top:2rem;padding:.8rem 2rem;background:#d4a853;color:#0a0a14;text-decoration:none;border-radius:8px;font-weight:600;transition:opacity .2s}
-.btn:hover{opacity:.85}
-.note{font-size:.9rem;color:#888;margin-top:2rem}
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>You’re Booked | NorthBound Weekends</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b0714">
+<link rel="icon" href="/logo-sm.webp">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Permanent+Marker&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
 <script src="/tracking.js"></script>
 </head>
-<body>
-<div class="container">
-<div class="checkmark"><svg viewBox="0 0 24 24" fill="none" stroke="#0a0a14" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></div>
-<h1>You're Booked!</h1>
-<p>Your payment has been processed and your spot is <span class="hl">confirmed</span>.</p>
-<p>A confirmation email with your booking details has been sent to your inbox.</p>
-<p class="hl">Valid government-issued ID required at check-in. All attendees must be 19+.</p>
-<a href="/" class="btn">Back to NorthBound Weekends</a>
-<p class="note">All sales are final — no refunds. Questions? Contact info@northboundweekends.com</p>
-</div>
-<script>
-(function(){
+<body class="inner">
+<header class="head"><a href="/" aria-label="NorthBound Weekends home"><img src="/logo-sm.webp" width="288" height="400" alt="NorthBound Weekends"></a><div class="head-r"><nav aria-label="Main"><a href="/clubs">Clubs</a><a href="/travel">Travel</a><a href="/rep">Become a Rep</a></nav><div class="tag1">ONE BORDER. <span class="pink">ONE WILD NIGHT.</span></div><div class="tag2">WINDSOR CANADA</div></div></header><main class="wrap done"><span class="eyebrow">Payment received</span><h1>You&rsquo;re <span class="pink">booked.</span></h1><p class="lede">We&rsquo;re emailing your booking details now. If you don&rsquo;t see them in a few minutes, check your spam folder.</p><p>Everyone needs to be 19+, with valid government-issued ID and documents to cross the border.</p><a class="btn" href="/travel">Get ready to cross</a></main><footer class="foot"><nav aria-label="Footer"><a href="/packages">Packages</a><a href="/included">What&rsquo;s included</a><a href="/clubs">Clubs</a><a href="/travel">Travel</a><a href="/faq">FAQ</a><a href="/faq#policy">Booking policy</a><a href="/rep">Become a Rep</a></nav><p><a href="tel:+15197968882">1-519-796-8882</a> &nbsp; <a href="mailto:northboundweekends@gmail.com">northboundweekends@gmail.com</a></p><p>&copy; 2026 NorthBound Weekends. 19+ nightlife. Bring valid ID.</p></footer><script>(function(){
   var id=new URLSearchParams(location.search).get('session_id');
   if(!id||!window.NBTrack)return;
   fetch('/api/checkout-session?session_id='+encodeURIComponent(id))
@@ -40,5 +21,6 @@ p{font-size:1.1rem;line-height:1.6;color:#ccc;margin-bottom:1rem}
     .catch(function(){});
 })();
 </script>
+<script src="/site.js"></script>
 </body>
 </html>

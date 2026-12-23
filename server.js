@@ -10,6 +10,7 @@ const rateLimit = require('express-rate-limit');
 const Stripe = require('stripe');
 const { Pool } = require('pg');
 const nodemailer = require('nodemailer');
+const { quote, parseCheckIn } = require('./lib/pricing');
 
 const stripe = process.env.STRIPE_SECRET_KEY ? Stripe(process.env.STRIPE_SECRET_KEY) : null;
 const pool = process.env.DATABASE_URL
@@ -206,26 +207,26 @@ async function sendBookingConfirmation(booking) {
   if (!emailTransporter) { console.log('SMTP not configured - skipping confirmation email'); return; }
   var attendeeList = (booking.attendees || []).map(function(a) { return '<li>' + esc(a.first) + ' ' + esc(a.last) + '</li>'; }).join('');
   var totalFormatted = booking.amountTotal ? '$' + (booking.amountTotal / 100).toFixed(2) : ('$' + (booking.price || '0'));
-  var emailHtml = '<div style="max-width:600px;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;background:#0a0a14;color:#ffffff;padding:40px 30px;border-radius:12px;">'
+  var emailHtml = '<div style="max-width:600px;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;background:#0b0714;color:#ffffff;padding:40px 30px;border-radius:12px;">'
     + '<div style="text-align:center;margin-bottom:30px;">'
-    + '<h1 style="color:#d4a853;font-size:28px;margin:0;">Booking Confirmed</h1>'
+    + '<h1 style="color:#f05fc8;font-size:28px;margin:0;">Booking Confirmed</h1>'
     + '<p style="color:#ccc;margin-top:8px;">NorthBound Weekends</p></div>'
-    + '<div style="background:#1a1a2e;padding:24px;border-radius:8px;margin-bottom:20px;">'
-    + '<h2 style="color:#d4a853;font-size:20px;margin:0 0 16px;">' + esc(booking.eventName || 'Your weekend') + '</h2>'
+    + '<div style="background:#171022;padding:24px;border-radius:8px;margin-bottom:20px;">'
+    + '<h2 style="color:#f05fc8;font-size:20px;margin:0 0 16px;">' + esc(booking.eventName || 'Your weekend') + '</h2>'
     + '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Guests:</strong> ' + esc(booking.guests) + '</p>'
     + (booking.packageName ? '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Package:</strong> ' + esc(booking.packageName) + '</p>' : '')
     + '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Total Paid:</strong> ' + totalFormatted + '</p>'
     + '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Booked By:</strong> ' + esc(booking.firstName) + ' ' + esc(booking.lastName) + '</p></div>'
-    + (attendeeList ? '<div style="background:#1a1a2e;padding:24px;border-radius:8px;margin-bottom:20px;">'
-    + '<h3 style="color:#d4a853;font-size:16px;margin:0 0 12px;">Attendees</h3>'
+    + (attendeeList ? '<div style="background:#171022;padding:24px;border-radius:8px;margin-bottom:20px;">'
+    + '<h3 style="color:#f05fc8;font-size:16px;margin:0 0 12px;">Attendees</h3>'
     + '<ul style="color:#ccc;padding-left:20px;margin:0;">' + attendeeList + '</ul></div>' : '')
-    + '<div style="background:#2a1a1a;padding:16px;border-radius:8px;border-left:4px solid #d4a853;margin-bottom:20px;">'
-    + '<p style="color:#ccc;margin:0;font-size:14px;"><strong style="color:#d4a853;">Reminders:</strong></p>'
+    + '<div style="background:#2a1230;padding:16px;border-radius:8px;border-left:4px solid #f05fc8;margin-bottom:20px;">'
+    + '<p style="color:#ccc;margin:0;font-size:14px;"><strong style="color:#f05fc8;">Reminders:</strong></p>'
     + '<ul style="color:#ccc;padding-left:20px;margin:8px 0 0;font-size:14px;">'
     + '<li>Valid government-issued ID required at check-in</li>'
     + '<li>All attendees must be 19+</li>'
     + '<li>No refunds - all sales final</li></ul></div>'
-    + '<p style="color:#888;font-size:13px;text-align:center;">Questions? Contact info@northboundweekends.com</p></div>';
+    + '<p style="color:#888;font-size:13px;text-align:center;">Questions? Contact northboundweekends@gmail.com</p></div>';
   try {
     await emailTransporter.sendMail({
       from: process.env.SMTP_FROM || process.env.SMTP_USER,
@@ -312,7 +313,7 @@ app.use('/api/checkout', checkoutLimiter);
 app.use('/admin/',   adminLimiter);
 
 // ── Middleware ───────────────────────────────────────────────────
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 app.use(session({
@@ -670,20 +671,24 @@ app.post('/admin/itinerary/item/delete/:dayId/:itemId', requireAdmin, async (req
 // ── Stripe Checkout ───────────────────────────────────────────────
 app.post('/api/checkout', async (req, res) => {
   if (!stripe) return res.status(503).json({ error: 'Stripe not configured — add STRIPE_SECRET_KEY to Railway env vars.' });
-  const { tripId, weekend, packageName, packagePrice, travelers, firstName, lastName, email, phone, city } = req.body;
-  if (!email || !weekend || !packageName) return res.status(400).json({ error: 'Missing required fields.' });
-
-  const baseCents  = Math.round(parseFloat(packagePrice || 0) * 100);
-  if (!baseCents)  return res.status(400).json({ error: 'Invalid package price.' });
-  const matCents   = Math.round(baseCents * 0.06);
-  const hstCents   = Math.round((baseCents + matCents) * 0.13);
-  const numTravelers = parseInt(travelers) || 1;
-  const adminFeeMap  = { 2: 200, 3: 300, 4: 400 };
-  const adminCents   = adminFeeMap[numTravelers] || 0;
+  const { firstName, lastName, email, phone, city, agree } = req.body;
+  const nights = Number(req.body.nights), numTravelers = Number(req.body.guests);
+  if (!email || !firstName) return res.status(400).json({ error: 'Please add your name and email.' });
+  if (!agree) return res.status(400).json({ error: 'Please agree to the booking policy.' });
+  const checkIn = parseCheckIn(req.body.date);
+  if (!checkIn) return res.status(400).json({ error: 'Please choose an upcoming Friday or Saturday.' });
+  // Price comes from the server, never from the browser.
+  const q = quote(nights, numTravelers);
+  if (!q) return res.status(400).json({ error: 'Please choose a valid package.' });
+  const { baseCents, matCents, hstCents, adminCents } = q;
+  const tripId = `weekend-${nights}n-${numTravelers}g`;
+  const weekend = `NorthBound Weekend — ${checkIn}`;
+  const packageName = `${nights} Night · ${numTravelers} Guest`;
+  const packagePrice = baseCents / 100;
   const siteUrl      = SITE_URL;
 
   const lineItems = [
-    { price_data: { currency: 'usd', product_data: { name: `NorthBound Weekends — ${weekend}`, description: `${packageName} Package · ${numTravelers} traveler(s) · No refunds` }, unit_amount: baseCents }, quantity: 1 },
+    { price_data: { currency: 'usd', product_data: { name: weekend, description: `${packageName} Package · ${numTravelers} traveler(s) · No refunds` }, unit_amount: baseCents }, quantity: 1 },
     { price_data: { currency: 'usd', product_data: { name: 'Municipal Accommodation Tax (MAT 6%)' }, unit_amount: matCents }, quantity: 1 },
     { price_data: { currency: 'usd', product_data: { name: 'HST (13%)' }, unit_amount: hstCents }, quantity: 1 },
   ];
@@ -698,7 +703,7 @@ app.post('/api/checkout', async (req, res) => {
       line_items: lineItems,
       mode: 'payment',
       customer_email: email,
-      metadata: { tripId: String(tripId || ''), weekend, packageName, packagePrice: String(packagePrice || ''), travelers: String(numTravelers), firstName, lastName, phone, city, baseCents: String(baseCents), matCents: String(matCents), hstCents: String(hstCents), adminCents: String(adminCents) },
+      metadata: { tripId, checkIn: req.body.date, nights: String(nights), weekend, packageName, packagePrice: String(packagePrice || ''), travelers: String(numTravelers), firstName, lastName, phone, city, baseCents: String(baseCents), matCents: String(matCents), hstCents: String(hstCents), adminCents: String(adminCents) },
       success_url: `${siteUrl}/booking-success.html?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url:  `${siteUrl}/booking-cancel.html`,
     });
@@ -749,12 +754,12 @@ app.post('/api/rep-application', async (req, res) => {
         to: 'northboundweekends@gmail.com',
         subject: 'New Rep Application: ' + name,
         html: '<h2>New Rep Application</h2>' +
-          '<p><strong>Name:</strong> ' + name + '</p>' +
-          '<p><strong>Email:</strong> ' + email + '</p>' +
-          '<p><strong>Phone:</strong> ' + (phone || 'N/A') + '</p>' +
-          '<p><strong>School:</strong> ' + (school || 'N/A') + '</p>' +
-          '<p><strong>Instagram:</strong> ' + (instagram || 'N/A') + '</p>' +
-          '<p><strong>TikTok:</strong> ' + (tiktok || 'N/A') + '</p>' +
+          '<p><strong>Name:</strong> ' + esc(name) + '</p>' +
+          '<p><strong>Email:</strong> ' + esc(email) + '</p>' +
+          '<p><strong>Phone:</strong> ' + esc(phone || 'N/A') + '</p>' +
+          '<p><strong>School:</strong> ' + esc(school || 'N/A') + '</p>' +
+          '<p><strong>Instagram:</strong> ' + esc(instagram || 'N/A') + '</p>' +
+          '<p><strong>TikTok:</strong> ' + esc(tiktok || 'N/A') + '</p>' +
           '<hr><p style="color:#888">Submitted ' + new Date().toISOString() + '</p>'
       });
       console.log('Rep email sent for:', name);
@@ -777,16 +782,15 @@ app.get('/admin/api/rep-applications', requireAdmin, async (req, res) => {
 // ── SEO: robots.txt + sitemap ────────────────────────────────────
 app.get('/robots.txt', (req, res) => {
   res.type('text/plain').send(
-    'User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /admin/*\n\nSitemap: https://northboundweekends.com/sitemap.xml'
+    'User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /admin/*\n\nSitemap: https://www.northboundweekends.com/sitemap.xml'
   );
 });
 app.get('/sitemap.xml', (req, res) => {
-  const base = 'https://northboundweekends.com';
-  const now  = new Date().toISOString().split('T')[0];
+  const base = 'https://www.northboundweekends.com';
+  const urls = ['/', '/packages', '/included', '/clubs', '/travel', '/faq', '/rep'];
   res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>${base}/</loc><lastmod>${now}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>
-  <url><loc>${base}/booking-success</loc><lastmod>${now}</lastmod><changefreq>monthly</changefreq><priority>0.3</priority></url>
+${urls.map(u => `  <url><loc>${base}${u}</loc></url>`).join('\n')}
 </urlset>`);
 });
 
@@ -840,70 +844,8 @@ app.put('/api/admin/nightlife-photos/:id', async (req, res) => {
 });
 
 
-// Special Event Booking Pages
-app.get('/benny-benassi', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'benny-benassi.html'));
-});
-app.get('/sync-fest', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'sync-fest.html'));
-});
-
-// Special Event Booking API
-const eventPricing = { 'benny-benassi': {2:399,3:499,4:619}, 'sync-fest': {2:399,3:499,4:619} };
-app.post('/api/book/:event', express.urlencoded({extended:true}), async (req, res) => {
-  if (!stripe) return res.status(503).send('Stripe not configured.');
-  const eventSlug = req.params.event;
-  const guests = parseInt(req.body.package) || 2;
-  const { firstName, lastName, email, phone } = req.body;
-  if (!email || !firstName) return res.status(400).send('Missing required fields.');
-  const eventPricing = {
-    'benny-benassi': { 2: 399, 3: 499, 4: 619, name: 'Benny Benassi Party Weekend' },
-    'sync-fest':     { 2: 399, 3: 499, 4: 619, name: 'SYNC Festival Weekend' }
-  };
-  const ev = eventPricing[eventSlug];
-  if (!ev) return res.status(404).send('Event not found.');
-  const price = ev[guests];
-  if (!price) return res.status(400).send('Invalid package selection.');
-  const baseCents = price * 100;
-  const matCents = Math.round(baseCents * 0.06);
-  const hstCents = Math.round((baseCents + matCents) * 0.13);
-  const adminFeeMap = { 2: 200, 3: 300, 4: 400 };
-  const adminCents = adminFeeMap[guests] || 0;
-  const siteUrl = SITE_URL;
-  const attendees = [];
-  for (let i = 1; i <= guests; i++) {
-    attendees.push({ first: req.body['guest' + i + 'First'] || '', last: req.body['guest' + i + 'Last'] || '' });
-  }
-  const lineItems = [
-    { price_data: { currency: 'usd', product_data: { name: ev.name, description: guests + '-guest package - No refunds' }, unit_amount: baseCents }, quantity: 1 },
-    { price_data: { currency: 'usd', product_data: { name: 'Municipal Accommodation Tax (MAT 6%)' }, unit_amount: matCents }, quantity: 1 },
-    { price_data: { currency: 'usd', product_data: { name: 'HST (13%)' }, unit_amount: hstCents }, quantity: 1 },
-  ];
-  if (adminCents) {
-    lineItems.push({ price_data: { currency: 'usd', product_data: { name: 'Admin Fee (group of ' + guests + ')' }, unit_amount: adminCents }, quantity: 1 });
-  }
-  try {
-    const session = await stripe.checkout.sessions.create({
-      payment_method_types: ['card'],
-      allow_promotion_codes: true,
-      line_items: lineItems,
-      mode: 'payment',
-      customer_email: email,
-      metadata: {
-        event: eventSlug, eventName: ev.name, guests: String(guests), price: String(price),
-        firstName: firstName || '', lastName: lastName || '', phone: phone || '', email: email || '',
-        attendees: JSON.stringify(attendees),
-        baseCents: String(baseCents), matCents: String(matCents), hstCents: String(hstCents), adminCents: String(adminCents)
-      },
-      success_url: siteUrl + '/booking-success.html?session_id={CHECKOUT_SESSION_ID}',
-      cancel_url: siteUrl + '/' + eventSlug,
-    });
-    res.redirect(303, session.url);
-  } catch (err) {
-    console.error('Event checkout error:', err.message);
-    res.status(500).send('Payment error. Please try again.');
-  }
-});
+// Past event pages (Benny Benassi, SYNC Festival) now lead to the packages page.
+app.get(['/benny-benassi', '/sync-fest'], (req, res) => res.redirect(302, '/packages'));
 
 // ── Tracking: paid-session lookup for the GA4/Meta purchase event ─
 // Works for both Stripe flows (/api/checkout and /api/book/:event). Returns no PII.
