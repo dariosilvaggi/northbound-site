@@ -1,4 +1,5 @@
 const express = require('express');
+const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const session = require('express-session');
@@ -50,6 +51,7 @@ app.post('/api/webhook/stripe', express.raw({ type: 'application/json' }), wrap(
 
   if (event.type === 'checkout.session.completed') {
     const s = event.data.object, m = s.metadata || {}, who = s.customer_details || {};
+    if (s.payment_status === 'unpaid') return res.json({ received: true });
     const field = (s.custom_fields || []).find(f => f.key === 'guestname');
     const nights = parseInt(m.nights), guests = parseInt(m.travelers);
     const saved = await store.recordPaid({
@@ -69,11 +71,15 @@ app.post('/api/webhook/stripe', express.raw({ type: 'application/json' }), wrap(
 }));
 
 // ── Security ─────────────────────────────────────────────────────
+// Only the inline scripts that ship in our own pages may run. Anything injected is blocked.
+const pageScripts = ['public', 'admin'].flatMap(dir => fs.readdirSync(path.join(__dirname, dir)).filter(f => f.endsWith('.html')).flatMap(f =>
+  [...fs.readFileSync(path.join(__dirname, dir, f), 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${crypto.createHash('sha256').update(m[1].replace(/\r\n?/g, '\n')).digest('base64')}'`)));
+
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc:           ["'self'"],
-      scriptSrc:            ["'self'", "'unsafe-inline'", 'js.stripe.com', 'cdnjs.cloudflare.com', 'www.googletagmanager.com', 'connect.facebook.net'],
+      scriptSrc:            ["'self'", ...new Set(pageScripts), 'www.googletagmanager.com', 'connect.facebook.net'],
       styleSrc:             ["'self'", "'unsafe-inline'", 'fonts.googleapis.com'],
       fontSrc:              ["'self'", 'fonts.gstatic.com'],
       imgSrc:               ["'self'", 'data:', 'https:'],
@@ -114,6 +120,10 @@ async function dropHold(id) {
   await store.release(id);
 }
 
+// Scrambled, so no IP address is stored. Limits how many rooms one visitor can hold without paying.
+const visitorKey = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const visitor = req => crypto.createHmac('sha256', visitorKey).update(String(req.ip)).digest('hex').slice(0, 24);
+
 app.post('/api/checkout', needStore, wrap(async (req, res) => {
   if (!stripe) return res.status(503).json({ error: 'Booking is unavailable right now. Please email northboundweekends@gmail.com.' });
   const nights = Number(req.body.nights), guests = Number(req.body.guests);
@@ -124,7 +134,7 @@ app.post('/api/checkout', needStore, wrap(async (req, res) => {
   if (!stay) return res.status(400).json({ error: 'Please choose one of the pink dates.' });
 
   if (req.body.previousHold) await dropHold(req.body.previousHold);
-  const holdId = await store.hold(nightsOf({ checkIn: stay.checkIn, nights }));
+  const holdId = await store.hold(nightsOf({ checkIn: stay.checkIn, nights }), visitor(req));
 
   const packageName = `${nights} night${nights > 1 ? 's' : ''} · ${guests} guest${guests > 1 ? 's' : ''}`;
   const weekend = `Northbound Weekend — ${stay.inLabel}`;
@@ -180,18 +190,16 @@ app.get('/api/checkout-session', async (req, res) => {
     const s = await stripe.checkout.sessions.retrieve(id);
     if (!['paid', 'no_payment_required'].includes(s.payment_status)) return res.status(402).json({ error: 'Not paid' });
     const m = s.metadata || {};
-    const isEvent = !!m.event;
-    const guests = parseInt(isEvent ? m.guests : m.travelers, 10) || 1;
     res.json({
       transaction_id: s.id,
       value:        (s.amount_total || 0) / 100,
       currency:     (s.currency || 'usd').toUpperCase(),
       tax:          ((+m.matCents || 0) + (+m.hstCents || 0)) / 100,
-      id:           isEvent ? `${m.event}-${guests}-guests` : (m.tripId || undefined),
-      weekend:      (isEvent ? m.eventName : m.weekend) || '',
-      packageName:  isEvent ? `${guests}-guest package` : (m.packageName || ''),
+      id:           m.tripId || undefined,
+      packageName:  m.packageName || '',
       packagePrice: (+m.baseCents || 0) / 100,
-      travelers:    guests,
+      travelers:    parseInt(m.travelers, 10) || 1,
+      checkIn:      m.checkIn || '',
       livemode:     !!s.livemode
     });
   } catch (err) {
@@ -294,4 +302,11 @@ async function connect(tries = 0) {
   catch (e) { console.error('Database not ready:', e.message); setTimeout(() => connect(tries + 1), Math.min(30000, 2000 * (tries + 1))); }
 }
 connect();
-app.listen(PORT, '0.0.0.0', () => console.log(`NorthBound running on port ${PORT}`));
+const server = app.listen(PORT, '0.0.0.0', () => console.log(`NorthBound running on port ${PORT}`));
+
+// On a new release, finish the requests already in progress before stopping.
+process.on('SIGTERM', () => {
+  setTimeout(() => process.exit(0), 8000).unref();
+  server.close(() => process.exit(0));
+  server.closeIdleConnections();
+});

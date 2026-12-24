@@ -13,8 +13,8 @@
 </head>
 <body class="inner">
 <header class="head"><a href="/" aria-label="NorthBound Weekends home"><img src="/logo-sm.webp" width="288" height="400" alt="NorthBound Weekends"></a><div class="head-r"><nav aria-label="Main"><a href="/">Home</a><a href="/clubs">Clubs</a><a href="/travel">Travel</a><a href="/rep">Become a Rep</a></nav><div class="tag1">ONE BORDER. <span class="pink">ONE WILD NIGHT.</span></div><div class="tag2">WINDSOR CANADA</div></div></header><main class="wrap done"><span class="eyebrow">Payment received</span><h1>You&rsquo;re <span class="pink">booked.</span></h1><p class="lede">We&rsquo;re emailing your booking details now. If you don&rsquo;t see them in a few minutes, check your spam folder.</p><p>Everyone needs to be 19+, with valid government-issued ID and documents to cross the border.</p><a class="btn" href="/travel">Get ready to cross</a></main><footer class="foot"><nav aria-label="Footer"><a href="/packages">Packages</a><a href="/included">What&rsquo;s included</a><a href="/clubs">Clubs</a><a href="/travel">Travel</a><a href="/faq">FAQ</a><a href="/faq#policy">Booking policy</a><a href="/rep">Become a Rep</a></nav><p><a href="tel:+15197968882">1-519-796-8882</a> &nbsp; <a href="mailto:northboundweekends@gmail.com">northboundweekends@gmail.com</a></p><p>&copy; 2026 NorthBound Weekends. 19+ nightlife. Bring valid ID.</p></footer><script>(function(){
-  var id=new URLSearchParams(location.search).get('session_id');
-  if(!id||!window.NBTrack)return;
+  var id=window.NBTrack&&NBTrack.sessionId;
+  if(!id)return;
   fetch('/api/checkout-session?session_id='+encodeURIComponent(id))
     .then(function(r){return r.ok?r.json():null;})
     .then(function(d){if(d&&d.transaction_id)window.NBTrack.purchase(d);})

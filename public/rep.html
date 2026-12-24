@@ -70,7 +70,7 @@ document.getElementById('apply').addEventListener('submit',event=>{
  const form=event.currentTarget,help=document.getElementById('help'),button=form.querySelector('button'),d=new FormData(form);
  button.disabled=true;
  fetch('/api/rep-application',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:d.get('Full name').trim(),email:d.get('Email').trim(),phone:d.get('Phone'),instagram:d.get('Instagram'),tiktok:d.get('TikTok')})})
-  .then(r=>{if(!r.ok)throw 0;form.reset();help.textContent='Application sent. We’ll be in touch.'})
+  .then(r=>{if(!r.ok)throw 0;window.NBTrack&&NBTrack.repApplied();form.reset();help.textContent='Application sent. We’ll be in touch.'})
   .catch(()=>{help.innerHTML='That didn’t send. Please try again or email <a href="mailto:northboundweekends@gmail.com">northboundweekends@gmail.com</a>.'})
   .finally(()=>{button.disabled=false;help.hidden=false});
 });

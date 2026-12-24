@@ -145,8 +145,9 @@ const loadRooms=()=>fetch('/api/availability').then(r=>r.ok?r.json():null).then(
 loadRooms();
 let arrival='';
 function stored(box,key){try{return box.getItem(key)||''}catch(e){return ''}}
-function track(event,n,g){try{const total=prices[n-1][g-1]*g;window.NBTrack&&NBTrack[event]({id:'weekend-'+n+'n-'+g+'g',weekend:'Northbound Weekend',packageName:n+' Night · '+g+' Guest',price:total,value:total,travelers:g})}catch(e){}}
-function weekendCalendar(nights){
+function track(event,n,g){try{const total=prices[n-1][g-1]*g;window.NBTrack&&NBTrack[event]({id:'weekend-'+n+'n-'+g+'g',weekend:'Northbound Weekend',packageName:n+(n===1?' night · ':' nights · ')+g+(g===1?' guest':' guests'),price:total,value:total,travelers:g,checkIn:arrival})}catch(e){}}
+let carted='';
+function weekendCalendar(nights,onPick){
  const today=todayInWindsor();
  if(!eligible(arrival,nights,today))arrival='';
  const month=dateFor(arrival||today);
@@ -178,6 +179,7 @@ function weekendCalendar(nights){
     arrival=value;
     for(const cell of dates.children)cell.setAttribute('aria-pressed',String(cell===button));
     summary();
+    if(onPick)onPick();
    };
    dates.append(button);
   }
@@ -206,18 +208,20 @@ function selectGuests(g){
  $('title').textContent=name;
  $('total').innerHTML='<div class="row"><span>$'+p+' × '+room+'</span><strong>$'+p*g+' USD</strong></div>Estimated room total for the entire stay<br>Dinner · '+(n===2?'Included':'Not included');
  $('days').innerHTML='<li><b>Day 1 · Check in and head out</b>Drop your bags at the hotel and use your pass at participating downtown clubs.</li>'+(n===2?'<li><b>Day 2 · A second night out</b>Start with breakfast, spend the afternoon downtown and head back out for a second night of club access.</li>':'')+'<li><b>Day '+(n+1)+' · Breakfast and checkout</b>Meet up for breakfast at the hotel before heading home.</li>';
- weekendCalendar(n);
- loadRooms().then(()=>{if($('title').textContent===name)weekendCalendar(n)});
+ const picked=()=>{if(carted!==name){carted=name;track('addToCart',n,g)}};
+ carted='';
+ weekendCalendar(n,picked);
+ loadRooms().then(()=>{if($('title').textContent===name)weekendCalendar(n,picked)});
  $('request').onsubmit=e=>{
    e.preventDefault();
-   if(!eligible(arrival,n,todayInWindsor())){weekendCalendar(n);return}
+   if(!eligible(arrival,n,todayInWindsor())){weekendCalendar(n,picked);return}
    const button=$('purchase'),note=$('email-note'),label=button.textContent;
    button.disabled=true;button.textContent='Opening secure checkout…';
    track('beginCheckout',n,g);
    fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:arrival,nights:n,guests:g,rep:stored(localStorage,'nb_rep'),previousHold:stored(sessionStorage,'nb_hold')})})
     .then(r=>r.json())
-    .then(r=>{if(!r.url){loadRooms().then(()=>weekendCalendar(n));throw new Error(r.error)}try{sessionStorage.setItem('nb_hold',r.hold)}catch(e){}location.href=r.url})
-    .catch(error=>{note.textContent=error.message&&!/fetch|JSON|token/i.test(error.message)?error.message:'Checkout didn’t open. Please try again.';button.disabled=false;button.textContent=label});
+    .then(r=>{if(!r.url){loadRooms().then(()=>weekendCalendar(n,picked));throw new Error(r.error)}try{sessionStorage.setItem('nb_hold',r.hold)}catch(e){}location.href=r.url})
+    .catch(error=>{window.NBTrack&&NBTrack.checkoutError(error.message);note.textContent=error.message&&!/fetch|JSON|token/i.test(error.message)?error.message:'Checkout didn’t open. Please try again.';button.disabled=false;button.textContent=label});
  };
  modal.showModal();modal.scrollTop=0;track('viewItem',n,g);
  };
