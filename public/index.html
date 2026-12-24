@@ -1180,33 +1180,7 @@ img { display: block; max-width: 100%; }
       <div class="hero-ctas">
         <a class="btn-gold" href="#" data-action="openBooking" style="text-decoration:none">Book Your Weekend Here &#8594;</a>
         <a class="btn-ghost" href="#how">How It Works</a>
-      </div>      <div class="featured-events-section" style="order:4;">
-        <div class="featured-events-badge">FEATURED EVENTS</div>
-        <div class="featured-events-grid">
-          <div class="feat-event-card">
-            <div class="feat-event-img"><img src="/benny-benassi-banner.jpg" alt="Benny Benassi Live in Windsor"></div>
-            <div class="feat-event-body">
-              <h3 class="feat-event-name">Benny Benassi Party Weekend</h3>
-              <div class="feat-event-meta"><span class="feat-event-date">Aug 8, 2026</span><span class="feat-sep">&middot;</span><span>Windsor, ON</span><span class="feat-sep">&middot;</span><span class="feat-event-date">19+</span></div>
-              <p class="feat-event-desc">Concert + after-party + hotel. The king of electro-house headlines Windsor.</p>
-              <div class="feat-event-price">From <strong>$399</strong> <span>/ 2 guests</span></div>
-              <a href="/benny-benassi" class="feat-event-btn">View Packages &rarr;</a>
-            </div>
-          </div>
-          <div class="feat-event-card">
-            <div class="feat-event-img"><img src="/sync-fest-banner.png" alt="SYNC Festival 2026"></div>
-            <div class="feat-event-body">
-              <h3 class="feat-event-name">SYNC Festival Weekend</h3>
-              <div class="feat-event-meta"><span class="feat-event-date">Jul 17&ndash;18, 2026</span><span class="feat-sep">&middot;</span><span>Windsor, ON</span><span class="feat-sep">&middot;</span><span class="feat-event-date">19+</span></div>
-              <p class="feat-event-desc">Full 2-day festival + both after-parties + hotel. Two days. One frequency.</p>
-              <div class="feat-event-price">From <strong>$399</strong> <span>/ 2 guests</span></div>
-              <a href="/sync-fest" class="feat-event-btn">View Packages &rarr;</a>
-            </div>
-          </div>
-        </div>
       </div>
-
-      
       <div class="nightlife-carousel-wrapper" id="nightlifeCarousel" style="order:5;">
         <div class="nightlife-carousel" id="carouselTrack"></div>
         <div class="carousel-dots" id="carouselDots"></div>
@@ -1744,12 +1718,13 @@ async function submitToStripe(){
   var bp=parseFloat(_selectedTrip?_selectedTrip.price:69);
   var pp=bp*tg*_selectedNights;
   var rl=_selectedGuestsPerRoom===2?'Double Room':'Quad Room';
+  // The server works out the price from these choices.
   var payload={
     tripId:_selectedTrip?_selectedTrip.id:'',
-    weekend:_selectedTrip?(_selectedTrip.id==='open-date'?_selectedTrip.name+' \u2014 '+_selectedTrip.dateRange:_selectedTrip.name):'',
-    packageName:rooms+' '+rl+' \u00b7 '+_selectedNights+' Night(s)',
-    packagePrice:String(pp),
-    travelers:String(tg),
+    date:_selectedTrip&&_selectedTrip.id==='open-date'?document.getElementById('inputWeekendDate').value:'',
+    nights:_selectedNights,
+    rooms:rooms,
+    guestsPerRoom:_selectedGuestsPerRoom,
     firstName:document.getElementById('inputFirstName').value,
     lastName:document.getElementById('inputLastName').value,
     email:document.getElementById('inputEmail').value,

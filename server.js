@@ -321,6 +321,9 @@ app.use('/api/checkout', checkoutLimiter);
 app.use('/admin/',   adminLimiter);
 
 // ── Middleware ───────────────────────────────────────────────────
+// Benny Benassi (Aug 2026) and SYNC Festival (Jul 2026) are over: old links go home, bookings are closed.
+app.get(['/benny-benassi', '/benny-benassi.html', '/sync-fest', '/sync-fest.html'], (req, res) => res.redirect(302, '/'));
+app.post('/api/book/:event', (req, res) => res.redirect(303, '/'));
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
@@ -677,16 +680,46 @@ app.post('/admin/itinerary/item/delete/:dayId/:itemId', requireAdmin, async (req
 });
 
 // ── Stripe Checkout ───────────────────────────────────────────────
+const BASE_PRICE_PER_PERSON = 69; // USD per night, when no scheduled weekend sets its own price
+
+// Turns YYYY-MM-DD into a label, or returns null unless it is after today (Windsor time) and within a year.
+function checkInLabel(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value))) return null;
+  const d = new Date(value + 'T12:00:00Z');
+  if (isNaN(d) || d.toISOString().slice(0, 10) !== value) return null;
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
+  if (value <= today || d - Date.now() > 366 * 864e5) return null;
+  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+}
+
 app.post('/api/checkout', async (req, res) => {
   if (!stripe) return res.status(503).json({ error: 'Stripe not configured — add STRIPE_SECRET_KEY to Railway env vars.' });
-  const { tripId, weekend, packageName, packagePrice, travelers, firstName, lastName, email, phone, city } = req.body;
-  if (!email || !weekend || !packageName) return res.status(400).json({ error: 'Missing required fields.' });
+  const { tripId, firstName, lastName, email, phone, city } = req.body;
+  const nights = Number(req.body.nights), rooms = Number(req.body.rooms), guestsPerRoom = Number(req.body.guestsPerRoom);
+  if (!email || !firstName) return res.status(400).json({ error: 'Please add your name and email.' });
 
-  const baseCents  = Math.round(parseFloat(packagePrice || 0) * 100);
-  if (!baseCents)  return res.status(400).json({ error: 'Invalid package price.' });
-  const matCents   = Math.round(baseCents * 0.06);
-  const hstCents   = Math.round((baseCents + matCents) * 0.13);
-  const numTravelers = parseInt(travelers) || 1;
+  // Everything that sets the price is looked up or checked here. Never trust a price from the browser.
+  let trip = null, weekend;
+  if (tripId === 'open-date') {
+    const label = checkInLabel(req.body.date);
+    if (!label) return res.status(400).json({ error: 'Please choose an upcoming weekend date.' });
+    weekend = `NorthBound Weekend — ${label}`;
+  } else {
+    trip = (await loadContent('weekends')).find(t => t.id === tripId && t.active !== false);
+    if (!trip) return res.status(400).json({ error: 'That weekend is no longer available. Please refresh the page and try again.' });
+    weekend = trip.name;
+  }
+  const tripNights = trip ? parseInt(trip.nights) || 1 : 1;
+  if (![1, 2, tripNights].includes(nights) || ![1, 2, 3].includes(rooms) || ![2, 4].includes(guestsPerRoom)) {
+    return res.status(400).json({ error: 'Please refresh the page and choose your package again.' });
+  }
+  const numTravelers = guestsPerRoom * rooms;
+  const perPerson    = (trip && parseFloat(trip.price)) || BASE_PRICE_PER_PERSON;
+  const packagePrice = perPerson * numTravelers * nights;
+  const packageName  = `${rooms} ${guestsPerRoom === 2 ? 'Double Room' : 'Quad Room'} · ${nights} Night(s)`;
+  const baseCents    = Math.round(packagePrice * 100);
+  const matCents     = Math.round(baseCents * 0.06);
+  const hstCents     = Math.round((baseCents + matCents) * 0.13);
   const adminFeeMap  = { 2: 200, 3: 300, 4: 400 };
   const adminCents   = adminFeeMap[numTravelers] || 0;
   const siteUrl      = SITE_URL;
@@ -848,71 +881,6 @@ app.put('/api/admin/nightlife-photos/:id', async (req, res) => {
   } catch(e) { res.status(500).json({ error: 'Update failed' }); }
 });
 
-
-// Special Event Booking Pages
-app.get('/benny-benassi', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'benny-benassi.html'));
-});
-app.get('/sync-fest', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'sync-fest.html'));
-});
-
-// Special Event Booking API
-const eventPricing = { 'benny-benassi': {2:399,3:499,4:619}, 'sync-fest': {2:399,3:499,4:619} };
-app.post('/api/book/:event', express.urlencoded({extended:true}), async (req, res) => {
-  if (!stripe) return res.status(503).send('Stripe not configured.');
-  const eventSlug = req.params.event;
-  const guests = parseInt(req.body.package) || 2;
-  const { firstName, lastName, email, phone } = req.body;
-  if (!email || !firstName) return res.status(400).send('Missing required fields.');
-  const eventPricing = {
-    'benny-benassi': { 2: 399, 3: 499, 4: 619, name: 'Benny Benassi Party Weekend' },
-    'sync-fest':     { 2: 399, 3: 499, 4: 619, name: 'SYNC Festival Weekend' }
-  };
-  const ev = eventPricing[eventSlug];
-  if (!ev) return res.status(404).send('Event not found.');
-  const price = ev[guests];
-  if (!price) return res.status(400).send('Invalid package selection.');
-  const baseCents = price * 100;
-  const matCents = Math.round(baseCents * 0.06);
-  const hstCents = Math.round((baseCents + matCents) * 0.13);
-  const adminFeeMap = { 2: 200, 3: 300, 4: 400 };
-  const adminCents = adminFeeMap[guests] || 0;
-  const siteUrl = SITE_URL;
-  const attendees = [];
-  for (let i = 1; i <= guests; i++) {
-    attendees.push({ first: req.body['guest' + i + 'First'] || '', last: req.body['guest' + i + 'Last'] || '' });
-  }
-  const lineItems = [
-    { price_data: { currency: 'usd', product_data: { name: ev.name, description: guests + '-guest package - No refunds' }, unit_amount: baseCents }, quantity: 1 },
-    { price_data: { currency: 'usd', product_data: { name: 'Municipal Accommodation Tax (MAT 6%)' }, unit_amount: matCents }, quantity: 1 },
-    { price_data: { currency: 'usd', product_data: { name: 'HST (13%)' }, unit_amount: hstCents }, quantity: 1 },
-  ];
-  if (adminCents) {
-    lineItems.push({ price_data: { currency: 'usd', product_data: { name: 'Admin Fee (group of ' + guests + ')' }, unit_amount: adminCents }, quantity: 1 });
-  }
-  try {
-    const session = await stripe.checkout.sessions.create({
-      payment_method_types: ['card'],
-      allow_promotion_codes: true,
-      line_items: lineItems,
-      mode: 'payment',
-      customer_email: email,
-      metadata: {
-        event: eventSlug, eventName: ev.name, guests: String(guests), price: String(price),
-        firstName: firstName || '', lastName: lastName || '', phone: phone || '', email: email || '',
-        attendees: JSON.stringify(attendees),
-        baseCents: String(baseCents), matCents: String(matCents), hstCents: String(hstCents), adminCents: String(adminCents)
-      },
-      success_url: siteUrl + '/booking-success.html?session_id={CHECKOUT_SESSION_ID}',
-      cancel_url: siteUrl + '/' + eventSlug,
-    });
-    res.redirect(303, session.url);
-  } catch (err) {
-    console.error('Event checkout error:', err.message);
-    res.status(500).send('Payment error. Please try again.');
-  }
-});
 
 // ── Tracking: paid-session lookup for the GA4/Meta purchase event ─
 // Works for both Stripe flows (/api/checkout and /api/book/:event). Returns no PII.
