@@ -67,6 +67,13 @@ main{max-width:1050px}
 #calendar button:disabled{color:#88818f;cursor:default;font-weight:400}
 #dates button:enabled{color:#ff91dd;background:#ff4bb91f;border:1px solid #ff4bb94d}
 #dates button:enabled:hover,#dates button[aria-pressed=true]{background:#ff64ce;color:#1b0820}
+#rule small{display:block;font-size:13px;color:#cdbed5;font-weight:400;margin-top:2px}
+#dates button[data-stay]{position:relative;font-weight:700;opacity:1}
+#dates button[data-stay=in]{padding-bottom:12px}
+#dates button[data-stay=night]{background:#ff64ce66;color:#fff;border:1px solid #ff64ce66}
+#dates button[data-stay=out]{background:none;color:#ffd2ef;border:2px dashed #ff91dd;padding-bottom:12px}
+#dates button[data-stay=in]::after,#dates button[data-stay=out]::after{position:absolute;left:0;right:0;bottom:3px;font-size:10px;line-height:1;font-weight:700;text-align:center}
+#dates button[data-stay=in]::after{content:"IN"}#dates button[data-stay=out]::after{content:"OUT"}
 #request #departure{margin:12px 0;color:#ff9cdd;line-height:1.4;font-weight:700}
 #request #purchase:disabled{opacity:.5;cursor:default;box-shadow:none}
 #request #email-note{margin:10px 0 12px}
@@ -158,13 +165,23 @@ function weekendCalendar(nights,onPick){
  if(!eligible(arrival,nights,today))arrival='';
  const month=dateFor(arrival||today);
  month.setUTCDate(1);
- $('rule').textContent=nights===1?'Choose a Friday or Saturday check-in.':'Choose a Friday for a Friday and Saturday stay.';
+ $('rule').innerHTML=(nights===1?'Tap your check-in day, Friday or Saturday.':'Tap the Friday you check in.')+'<small>Check-out is set for you.</small>';
  function summary(){
   $('purchase').disabled=!arrival;
   if(!arrival){$('departure').textContent='Select a pink date to continue.';return}
   const end=dateFor(arrival);
   end.setUTCDate(end.getUTCDate()+nights);
   $('departure').textContent='Check in '+pretty(dateFor(arrival))+' · Check out '+pretty(end);
+ }
+ // Shows the whole stay on the calendar: check-in, any night between, and check-out.
+ function markStay(){
+  for(const cell of $('dates').children){
+   const day=arrival?Math.round((dateFor(cell.dataset.day)-dateFor(arrival))/864e5):-1;
+   const part=day===0?'in':day>0&&day<nights?'night':day===nights?'out':'';
+   cell.setAttribute('aria-pressed',String(day===0));
+   if(part)cell.dataset.stay=part;else delete cell.dataset.stay;
+   cell.setAttribute('aria-label',cell.dataset.name+(part==='in'?', check in':part==='night'?', second night':part==='out'?', check out':''));
+  }
  }
  function renderMonth(){
   const now=todayInWindsor();
@@ -178,17 +195,18 @@ function weekendCalendar(nights,onPick){
    button.textContent=d.getUTCDate();
    if(d.getUTCDate()===1)button.style.gridColumnStart=d.getUTCDay()+1;
    button.disabled=!eligible(value,nights,now);
-   button.setAttribute('aria-label',d.toLocaleDateString('en-CA',{dateStyle:'full',timeZone:'UTC'}));
-   button.setAttribute('aria-pressed',String(value===arrival));
+   button.dataset.day=value;
+   button.dataset.name=d.toLocaleDateString('en-CA',{dateStyle:'full',timeZone:'UTC'});
    button.onclick=()=>{
     if(!eligible(value,nights,todayInWindsor()))return;
     arrival=value;
-    for(const cell of dates.children)cell.setAttribute('aria-pressed',String(cell===button));
+    markStay();
     summary();
     if(onPick)onPick();
    };
    dates.append(button);
   }
+  markStay();
   summary();
  }
  function move(delta){
