@@ -122,3 +122,13 @@ dialog .stay-hotel strong,.scene .stay-hotel strong{font-size:18px}
  .photo-hero>h1{font-size:clamp(30px,9.5vw,52px)}
  .photo-hero>.lead{margin-bottom:20px}
 }
+
+/* Home link on every inner page */
+body>header .home-link{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 6px;color:#fff;font-size:16px;font-weight:800;text-decoration:none}
+body>header .home-link b{color:#ff68d1;font-size:22px}
+body>header .home-link:hover{color:#ff9bdf}
+@media(min-width:800px){body>header .home-link+.book-nav{margin-left:14px}}
+@media(max-width:799px){
+ body>header .home-link{grid-column:2;grid-row:1;justify-self:end;align-self:end;padding:0}
+ body:has(.book-dock)>header .tagline{grid-row:2;align-self:start}
+}
