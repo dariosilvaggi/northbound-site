@@ -1,304 +1,72 @@
 const express = require('express');
 const path = require('path');
+const crypto = require('crypto');
 const session = require('express-session');
 const pgSession = require('connect-pg-simple')(session);
-const multer = require('multer');
-const fs = require('fs');
-const crypto = require('crypto');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const Stripe = require('stripe');
 const { Pool } = require('pg');
-const nodemailer = require('nodemailer');
 const { quote, parseStay } = require('./lib/pricing');
+const { create, Refused, nightsOf, todayInWindsor, addDays } = require('./lib/store');
+const mail = require('./lib/mail');
 
+const PORT = process.env.PORT || 3000;
 const stripe = process.env.STRIPE_SECRET_KEY ? Stripe(process.env.STRIPE_SECRET_KEY) : null;
 const pool = process.env.DATABASE_URL
-  ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } })
+  ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.PGSSLMODE === 'disable' ? false : { rejectUnauthorized: false } })
   : null;
+if (pool) pool.on('error', err => console.error('Database connection dropped:', err.message));
+const store = pool ? create(pool) : null;
+let ready = false;
 
 // Stripe must return customers to the www host: the bare domain 404s on inner pages.
 const SITE_URL = (process.env.SITE_URL || 'https://www.northboundweekends.com')
   .replace(/\/+$/, '')
   .replace(/^https?:\/\/northboundweekends\.com/i, 'https://www.northboundweekends.com');
 
-const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
 const app = express();
-const PORT = process.env.PORT || 3000;
+app.set('trust proxy', 1); // Railway's reverse proxy
+app.disable('x-powered-by');
 
-// ── Directory setup ──────────────────────────────────────────────
-const DATA_DIR        = path.join(__dirname, 'data');
-const BANNERS_DIR     = path.join(__dirname, 'public', 'banners');
-const WEEKENDS_IMG_DIR = path.join(__dirname, 'public', 'weekends-images');
-const BANNERS_JSON    = path.join(DATA_DIR, 'banners.json');
-const BOOKINGS_JSON   = path.join(DATA_DIR, 'bookings.json');
+// Async errors become a response instead of an unhandled rejection.
+const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const needStore = (req, res, next) => ready ? next() : res.status(503).json({ error: 'The booking system is starting or offline. Please try again shortly.' });
 
-[DATA_DIR, BANNERS_DIR, WEEKENDS_IMG_DIR].forEach(d => {
-  if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
-});
-if (!fs.existsSync(BANNERS_JSON))  fs.writeFileSync(BANNERS_JSON,  '[]');
-if (!fs.existsSync(BOOKINGS_JSON)) fs.writeFileSync(BOOKINGS_JSON, '[]');
-
-// ── Default seed data ────────────────────────────────────────────
-const DEFAULT_PACKAGES = [
-  {
-    id: 'eddfb976bcfa',
-    name: '4 Guest 1 Night Stay',
-    price: 276,
-    featured: true,
-    features: [
-      { text: 'Round-trip chartered coach',           included: true },
-      { text: 'Border crossing coordination',          included: true },
-      { text: '1-night hotel stay (downtown Detroit)', included: true },
-      { text: 'Tour staff on-site',                   included: true }
-    ],
-    active: true
-  }
-];
-
-// ── PostgreSQL helpers ───────────────────────────────────────────
-async function initDB() {
-  if (!pool) return;
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS content (
-      section TEXT PRIMARY KEY,
-      data    JSONB NOT NULL DEFAULT '[]'
-    )
-  `);
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS banners (
-      id   TEXT PRIMARY KEY,
-      data JSONB NOT NULL
-    )
-  `);
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS bookings (
-      id      TEXT PRIMARY KEY,
-      data    JSONB NOT NULL,
-      paid_at TIMESTAMPTZ DEFAULT NOW()
-    )
-  `);
-
-  // Seed packages if table is empty for this section
-  const pkgRow = await pool.query("SELECT 1 FROM content WHERE section = 'packages'");
-  if (pkgRow.rowCount === 0) {
-    await pool.query(
-      'INSERT INTO content (section, data) VALUES ($1, $2)',
-      ['packages', JSON.stringify(DEFAULT_PACKAGES)]
-    );
-    console.log('Seeded default packages into PostgreSQL');
-  }
-
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS rep_applications (
-      id TEXT PRIMARY KEY,
-      data JSONB NOT NULL,
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    )
-  `);
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS nightlife_photos (
-        id SERIAL PRIMARY KEY, filename VARCHAR(255), caption VARCHAR(500),
-        image_data TEXT NOT NULL, content_type VARCHAR(100) DEFAULT 'image/jpeg',
-        sort_order INTEGER DEFAULT 0, created_at TIMESTAMP DEFAULT NOW()
-      )
-    `);
-
-  console.log('PostgreSQL connected and tables ready');
+async function confirmByEmail(b, who) {
+  let error = '';
+  try { await mail.sendConfirmation(b, addDays(b.checkIn, b.nights)); } catch (e) { error = e.message || 'Unknown error'; console.error('Confirmation email failed:', error); }
+  return store.noteEmail(b.id, error, who);
 }
 
-async function loadContent(name) {
-  if (pool) {
-    const { rows } = await pool.query('SELECT data FROM content WHERE section = $1', [name]);
-    return rows.length ? rows[0].data : [];
-  }
-  // Fallback: file system
-  const fp = path.join(DATA_DIR, `${name}.json`);
-  if (!fs.existsSync(fp)) return [];
-  try { return JSON.parse(fs.readFileSync(fp, 'utf8')); } catch { return []; }
-}
-
-async function saveContent(name, data) {
-  if (pool) {
-    await pool.query(
-      'INSERT INTO content (section, data) VALUES ($1, $2) ON CONFLICT (section) DO UPDATE SET data = $2',
-      [name, JSON.stringify(data)]
-    );
-    return;
-  }
-  fs.writeFileSync(path.join(DATA_DIR, `${name}.json`), JSON.stringify(data, null, 2));
-}
-
-async function loadBanners() {
-  if (pool) {
-    const { rows } = await pool.query('SELECT data FROM banners ORDER BY (data->>\'createdAt\') DESC');
-    return rows.map(r => r.data);
-  }
-  try { return JSON.parse(fs.readFileSync(BANNERS_JSON, 'utf8')); } catch { return []; }
-}
-
-async function saveBanner(banner) {
-  if (pool) {
-    await pool.query(
-      'INSERT INTO banners (id, data) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET data = $2',
-      [banner.id, JSON.stringify(banner)]
-    );
-    return;
-  }
-  const banners = await loadBanners();
-  banners.unshift(banner);
-  fs.writeFileSync(BANNERS_JSON, JSON.stringify(banners, null, 2));
-}
-
-async function deleteBanner(id) {
-  if (pool) {
-    await pool.query('DELETE FROM banners WHERE id = $1', [id]);
-    return;
-  }
-  let banners = await loadBanners();
-  banners = banners.filter(b => b.id !== id);
-  fs.writeFileSync(BANNERS_JSON, JSON.stringify(banners, null, 2));
-}
-
-async function updateBanner(id, patch) {
-  const banners = await loadBanners();
-  const b = banners.find(x => x.id === id);
-  if (!b) return null;
-  Object.assign(b, patch);
-  await saveBanner(b);
-  return b;
-}
-
-async function loadBookings() {
-  if (pool) {
-    const { rows } = await pool.query('SELECT data FROM bookings ORDER BY paid_at DESC');
-    return rows.map(r => r.data);
-  }
-  try { return JSON.parse(fs.readFileSync(BOOKINGS_JSON, 'utf8')); } catch { return []; }
-}
-
-async function saveBooking(booking) {
-  if (pool) {
-    await pool.query(
-      'INSERT INTO bookings (id, data) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET data = $2',
-      [booking.id, JSON.stringify(booking)]
-    );
-    return;
-  }
-  const bookings = await loadBookings();
-  bookings.unshift(booking);
-  fs.writeFileSync(BOOKINGS_JSON, JSON.stringify(bookings, null, 2));
-}
-
-// Stripe can deliver the same event twice. Returns true only the first time.
-async function addBookingOnce(booking) {
-  if (pool) {
-    const r = await pool.query('INSERT INTO bookings (id, data) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING', [booking.id, JSON.stringify(booking)]);
-    return r.rowCount === 1;
-  }
-  if ((await loadBookings()).some(b => b.id === booking.id)) return false;
-  await saveBooking(booking);
-  return true;
-}
-
-function newId() { return crypto.randomBytes(6).toString('hex'); }
-
-// ── Stripe webhook (raw body — must be BEFORE express.json()) ────
-
-// Email configuration
-// MAIL_FROM is what customers see. It must be an address the SMTP provider is
-// verified to send for, or the domain's DMARC policy sends the mail to spam.
-const MAIL_REPLY_TO = 'hello@northboundweekends.com';
-const MAIL_FROM = (() => {
-  const f = process.env.SMTP_FROM || process.env.SMTP_USER || '';
-  return f.includes('<') ? f : { name: 'NorthBound Weekends', address: f };
-})();
-
-const emailTransporter = process.env.SMTP_USER ? nodemailer.createTransport({
-  host: process.env.SMTP_HOST || 'smtp.gmail.com',
-  port: parseInt(process.env.SMTP_PORT) || 587,
-  secure: false,
-  auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
-}) : null;
-
-async function sendBookingConfirmation(booking) {
-  if (!emailTransporter) { console.log('SMTP not configured - skipping confirmation email'); return; }
-  var attendeeList = (booking.attendees || []).map(function(a) { return '<li>' + esc(a.first) + ' ' + esc(a.last) + '</li>'; }).join('');
-  var totalFormatted = '$' + ((booking.amountTotal || 0) / 100).toFixed(2) + ' USD';
-  var emailHtml = '<div style="max-width:600px;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;background:#0b0714;color:#ffffff;padding:40px 30px;border-radius:12px;">'
-    + '<div style="text-align:center;margin-bottom:30px;">'
-    + '<h1 style="color:#f05fc8;font-size:28px;margin:0;">Booking Confirmed</h1>'
-    + '<p style="color:#ccc;margin-top:8px;">NorthBound Weekends</p></div>'
-    + '<div style="background:#171022;padding:24px;border-radius:8px;margin-bottom:20px;">'
-    + '<h2 style="color:#f05fc8;font-size:20px;margin:0 0 16px;">' + esc(booking.eventName || 'Your weekend') + '</h2>'
-    + '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Guests:</strong> ' + esc(booking.guests) + '</p>'
-    + (booking.checkIn ? '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Check in:</strong> ' + esc(booking.checkIn) + ' &nbsp; <strong style="color:#fff;">Check out:</strong> ' + esc(booking.checkOut) + '</p>' : '')
-    + (booking.packageName ? '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Package:</strong> ' + esc(booking.packageName) + '</p>' : '')
-    + '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Total Paid:</strong> ' + totalFormatted + '</p>'
-    + '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Booked By:</strong> ' + esc(booking.firstName) + ' ' + esc(booking.lastName) + '</p></div>'
-    + (attendeeList ? '<div style="background:#171022;padding:24px;border-radius:8px;margin-bottom:20px;">'
-    + '<h3 style="color:#f05fc8;font-size:16px;margin:0 0 12px;">Attendees</h3>'
-    + '<ul style="color:#ccc;padding-left:20px;margin:0;">' + attendeeList + '</ul></div>' : '')
-    + '<div style="background:#2a1230;padding:16px;border-radius:8px;border-left:4px solid #f05fc8;margin-bottom:20px;">'
-    + '<p style="color:#ccc;margin:0;font-size:14px;"><strong style="color:#f05fc8;">Reminders:</strong></p>'
-    + '<ul style="color:#ccc;padding-left:20px;margin:8px 0 0;font-size:14px;">'
-    + '<li>Valid government-issued ID required at check-in</li>'
-    + '<li>All attendees must be 19+</li>'
-    + '<li>No refunds - all sales final</li></ul></div>'
-    + '<p style="color:#888;font-size:13px;text-align:center;">Questions? Contact ' + MAIL_REPLY_TO + '</p></div>';
-  try {
-    await emailTransporter.sendMail({
-      from: MAIL_FROM,
-      replyTo: MAIL_REPLY_TO,
-      to: booking.email,
-      subject: 'Booking Confirmed - ' + (booking.eventName || 'NorthBound Weekends'),
-      html: emailHtml
-    });
-    console.log('Confirmation email sent');
-  } catch (err) {
-    console.error('Email send failed:', err.message);
-  }
-}
-
-app.post('/api/webhook/stripe', express.raw({ type: 'application/json' }), async (req, res) => {
-  const sig = req.headers['stripe-signature'];
-  if (!stripe || !process.env.STRIPE_WEBHOOK_SECRET) {
-    return res.status(400).json({ error: 'Stripe not configured' });
-  }
+// ── Stripe webhook (raw body, so it comes before the parsers) ────
+app.post('/api/webhook/stripe', express.raw({ type: 'application/json' }), wrap(async (req, res) => {
+  if (!stripe || !process.env.STRIPE_WEBHOOK_SECRET) return res.status(400).json({ error: 'Stripe not configured' });
   let event;
-  try {
-    event = stripe.webhooks.constructEvent(req.body, sig, process.env.STRIPE_WEBHOOK_SECRET);
-  } catch (err) {
-    console.error('Webhook signature error:', err.message);
-    return res.status(400).send(`Webhook Error: ${err.message}`);
-  }
+  try { event = stripe.webhooks.constructEvent(req.body, req.headers['stripe-signature'], process.env.STRIPE_WEBHOOK_SECRET); }
+  catch (err) { console.error('Webhook signature error:', err.message); return res.status(400).send(`Webhook Error: ${err.message}`); }
+  // A 5xx makes Stripe retry, so a payment is never lost while the database is down.
+  if (!ready) return res.status(503).json({ error: 'Not ready' });
+
   if (event.type === 'checkout.session.completed') {
-    const s = event.data.object;
-    const who = s.customer_details || {};
+    const s = event.data.object, m = s.metadata || {}, who = s.customer_details || {};
     const field = (s.custom_fields || []).find(f => f.key === 'guestname');
-    const name = ((field && field.text && field.text.value) || who.name || '').trim();
-    const m = { ...(s.metadata || {}) };
-    if (!m.firstName) { m.firstName = name.split(/\s+/)[0] || ''; m.lastName = name.split(/\s+/).slice(1).join(' '); }
-    if (!m.phone) m.phone = who.phone || '';
-    const email = s.customer_email || who.email || '';
-    const isNew = await addBookingOnce({
-      id: s.id, email, amountPaid: s.amount_total, currency: s.currency,
-      metadata: m, status: 'paid', paidAt: new Date().toISOString()
-    });
-    if (!isNew) return res.json({ received: true, duplicate: true });
+    const nights = parseInt(m.nights), guests = parseInt(m.travelers);
+    const saved = await store.recordPaid({
+      id: s.id, source: 'stripe', method: 'stripe',
+      name: ((field && field.text && field.text.value) || who.name || `${m.firstName || ''} ${m.lastName || ''}`).trim() || 'Name not given',
+      email: s.customer_email || who.email || '', phone: who.phone || m.phone || '',
+      checkIn: m.checkIn || '', nights: nights || 1, guests: guests || 1,
+      totalCents: s.amount_total || 0, paidCents: s.amount_total || 0, currency: s.currency || 'usd',
+      paymentIntent: typeof s.payment_intent === 'string' ? s.payment_intent : '',
+      rep: m.rep || '', notes: m.checkIn ? '' : (m.weekend || '')
+    }, m.holdId);
+    if (!saved) return res.json({ received: true, duplicate: true });
     console.log('Booking recorded:', s.id);
-    await sendBookingConfirmation({
-      eventName: m.weekend || m.eventName, packageName: m.packageName, guests: m.travelers || m.guests,
-      checkIn: m.checkIn, checkOut: m.checkOut,
-      firstName: m.firstName, lastName: m.lastName, email, amountTotal: s.amount_total, attendees: []
-    });
+    if (saved.email && saved.checkIn) await confirmByEmail(saved, 'Website');
   }
   res.json({ received: true });
-});
-
-// Trust Railway's reverse proxy (needed for express-rate-limit X-Forwarded-For)
-app.set('trust proxy', 1);
+}));
 
 // ── Security ─────────────────────────────────────────────────────
 app.use(helmet({
@@ -318,380 +86,45 @@ app.use(helmet({
   hsts:           { maxAge: 31536000, includeSubDomains: true, preload: true },
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
 }));
-app.disable('x-powered-by');
 
-const apiLimiter      = rateLimit({ windowMs: 15*60*1000, max: 60,  standardHeaders: true, legacyHeaders: false });
-const checkoutLimiter = rateLimit({ windowMs: 15*60*1000, max: 10,  standardHeaders: true, legacyHeaders: false });
-const adminLimiter    = rateLimit({ windowMs: 15*60*1000, max: 30,  standardHeaders: true, legacyHeaders: false });
-app.use('/api/',      apiLimiter);
-app.use('/api/checkout', checkoutLimiter);
-app.use('/admin/',   adminLimiter);
+const limit = (max, extra) => rateLimit({ windowMs: 15 * 60 * 1000, max, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many tries. Please wait a few minutes.' }, ...extra });
+app.use('/api/', limit(300));
+app.use('/api/checkout', limit(20, { skip: req => req.method !== 'POST' }));
+app.use('/api/rep-application', limit(10));
+app.use('/admin/', limit(1500));
 
-// ── Middleware ───────────────────────────────────────────────────
+// Benny Benassi (Aug 2026) and SYNC Festival (Jul 2026) are over.
+app.get(['/benny-benassi', '/benny-benassi.html', '/sync-fest', '/sync-fest.html'], (req, res) => res.redirect(302, '/packages.html'));
+
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
-app.use(express.urlencoded({ extended: true }));
-app.use(express.json());
-app.use(session({
-  store:             pool ? new pgSession({ pool, createTableIfMissing: true }) : undefined,
-  secret:            process.env.SESSION_SECRET || 'nb-admin-secret-change-me',
-  resave:            false,
-  saveUninitialized: false,
-  cookie:            { maxAge: 8 * 60 * 60 * 1000 }
+app.use(express.urlencoded({ extended: false, limit: '50kb' }));
+app.use(express.json({ limit: '200kb' }));
+
+// ── Booking ──────────────────────────────────────────────────────
+app.get('/api/availability', needStore, wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store').json(await store.availability());
 }));
 
-// ── File upload ──────────────────────────────────────────────────
-function makeUploader(dir) {
-  return multer({
-    storage: multer.diskStorage({
-      destination: (req, file, cb) => cb(null, dir),
-      filename:    (req, file, cb) => {
-        const ext = path.extname(file.originalname).toLowerCase();
-        cb(null, `${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`);
-      }
-    }),
-    limits:     { fileSize: 5 * 1024 * 1024 },
-    fileFilter: (req, file, cb) => {
-      if (file.mimetype.startsWith('image/')) cb(null, true);
-      else cb(new Error('Images only'));
-    }
-  });
-}
-const upload        = makeUploader(BANNERS_DIR);
-const weekendUpload = makeUploader(WEEKENDS_IMG_DIR);
-const memUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 }, fileFilter: (req, file, cb) => { if (file.mimetype.startsWith("image/")) cb(null, true); else cb(new Error("Images only")); } });
-
-// ── Auth middleware ──────────────────────────────────────────────
-function requireAdmin(req, res, next) {
-  if (req.session && req.session.isAdmin) return next();
-  // API routes get JSON 401; page routes get redirect
-  if (req.path.startsWith('/admin/api/')) {
-    return res.status(401).json({ error: 'Session expired. Please refresh and log in again.' });
-  }
-  res.redirect('/admin/login');
+// Frees a held room when a guest backs out, but only once Stripe agrees the session can't be paid.
+async function dropHold(id) {
+  if (!/^[0-9a-f-]{36}$/.test(String(id))) return;
+  const h = await store.holdSession(id);
+  if (!h) return;
+  if (h.session_id) { try { await stripe.checkout.sessions.expire(h.session_id); } catch (e) { return; } }
+  await store.release(id);
 }
 
-// ── Admin routes ─────────────────────────────────────────────────
-app.get('/admin/login', (req, res) => {
-  const fp = path.join(__dirname, 'admin', 'login.html');
-  fs.readFile(fp, 'utf8', (err, html) => {
-    if (err) return res.status(500).send('File error: ' + err.message);
-    res.setHeader('Content-Type', 'text/html');
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
-    res.send(html);
-  });
-});
-
-app.post('/admin/login', (req, res) => {
-  const { username, password } = req.body;
-  if (username === (process.env.ADMIN_USER || 'admin') &&
-      password === (process.env.ADMIN_PASS || 'changeme')) {
-    req.session.isAdmin = true;
-    return res.redirect('/admin');
-  }
-  res.redirect('/admin/login?error=1');
-});
-
-app.get('/admin/logout', (req, res) => {
-  req.session.destroy(() => res.redirect('/admin/login'));
-});
-
-app.get('/admin', requireAdmin, (req, res) => {
-  const fp = path.join(__dirname, 'admin', 'dashboard.html');
-  fs.readFile(fp, 'utf8', (err, html) => {
-    if (err) return res.status(500).send('File error: ' + err.message);
-    res.setHeader('Content-Type', 'text/html');
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
-    res.send(html);
-  });
-});
-
-// ── Banners ───────────────────────────────────────────────────────
-app.get('/api/banners', async (req, res) => {
-  const banners = await loadBanners();
-  res.json(banners.filter(b => b.active));
-});
-
-app.get('/admin/api/banners', requireAdmin, async (req, res) => {
-  res.json(await loadBanners());
-});
-
-app.post('/admin/upload', requireAdmin, upload.single('banner'), async (req, res) => {
-  if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
-  await saveBanner({
-    id:        crypto.randomBytes(8).toString('hex'),
-    filename:  req.file.filename,
-    url:       (req.body.url || '').trim(),
-    active:    true,
-    createdAt: new Date().toISOString()
-  });
-  res.redirect('/admin');
-});
-
-app.post('/admin/toggle/:id', requireAdmin, async (req, res) => {
-  const banners = await loadBanners();
-  const b = banners.find(x => x.id === req.params.id);
-  if (b) {
-    b.active = !b.active;
-    await saveBanner(b);
-  }
-  res.json({ success: true, active: b ? b.active : null });
-});
-
-app.post('/admin/delete/:id', requireAdmin, async (req, res) => {
-  const banners = await loadBanners();
-  const b = banners.find(x => x.id === req.params.id);
-  if (b) {
-    const fp = path.join(BANNERS_DIR, b.filename);
-    if (fs.existsSync(fp)) fs.unlinkSync(fp);
-    await deleteBanner(req.params.id);
-  }
-  res.json({ success: true });
-});
-
-// ── Content sections ──────────────────────────────────────────────
-const CONTENT_SECTIONS = ['weekends', 'packages', 'cities', 'clubs', 'itinerary'];
-
-// Public APIs
-CONTENT_SECTIONS.forEach(section => {
-  app.get(`/api/${section}`, async (req, res) => {
-    const items = await loadContent(section);
-    res.json(items.filter(x => x.active !== false));
-  });
-});
-
-// Admin GET all (includes inactive)
-CONTENT_SECTIONS.forEach(section => {
-  app.get(`/admin/api/${section}`, requireAdmin, async (req, res) => {
-    res.json(await loadContent(section));
-  });
-});
-
-// ── Weekends CRUD ─────────────────────────────────────────────────
-app.post('/admin/weekends/add', requireAdmin, async (req, res) => {
-  const items = await loadContent('weekends');
-  const item = { id: newId(), ...req.body, active: req.body.active !== 'false' };
-  items.push(item);
-  await saveContent('weekends', items);
-  res.json({ success: true, item });
-});
-app.post('/admin/weekends/update/:id', requireAdmin, async (req, res) => {
-  const items = await loadContent('weekends');
-  const idx = items.findIndex(x => x.id === req.params.id);
-  if (idx !== -1) {
-    const merged = { ...items[idx] };
-    Object.keys(req.body).forEach(k => { if (req.body[k] !== '' && req.body[k] !== undefined) merged[k] = req.body[k]; });
-    merged.active = req.body.active !== 'false';
-    items[idx] = merged;
-  }
-  await saveContent('weekends', items);
-  res.json({ success: true });
-});
-app.post('/admin/weekends/delete/:id', requireAdmin, async (req, res) => {
-  const items = await loadContent('weekends');
-  await saveContent('weekends', items.filter(x => x.id !== req.params.id));
-  res.json({ success: true });
-});
-app.post('/admin/weekends/upload-image/:id', requireAdmin, weekendUpload.single('image'), async (req, res) => {
-  if (!req.file) return res.status(400).json({ error: 'No image uploaded' });
-  const items = await loadContent('weekends');
-  const item = items.find(x => x.id === req.params.id);
-  if (!item) return res.status(404).json({ error: 'Weekend not found' });
-  if (item.image) {
-    const oldPath = path.join(WEEKENDS_IMG_DIR, path.basename(item.image));
-    if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
-  }
-  item.image = `/weekends-images/${req.file.filename}`;
-  await saveContent('weekends', items);
-  res.json({ success: true, image: item.image });
-});
-app.post('/admin/weekends/remove-image/:id', requireAdmin, async (req, res) => {
-  const items = await loadContent('weekends');
-  const item = items.find(x => x.id === req.params.id);
-  if (item && item.image) {
-    const oldPath = path.join(WEEKENDS_IMG_DIR, path.basename(item.image));
-    if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
-    delete item.image;
-    await saveContent('weekends', items);
-  }
-  res.json({ success: true });
-});
-app.post('/admin/weekends/toggle/:id', requireAdmin, async (req, res) => {
-  const items = await loadContent('weekends');
-  const item = items.find(x => x.id === req.params.id);
-  if (item) item.active = !item.active;
-  await saveContent('weekends', items);
-  res.json({ success: true, active: item ? item.active : null });
-});
-
-// ── Packages CRUD ─────────────────────────────────────────────────
-app.post('/admin/packages/add', requireAdmin, async (req, res) => {
-  const items = await loadContent('packages');
-  const features = (req.body.featuresRaw || '').split('\n')
-    .map(l => l.trim()).filter(Boolean)
-    .map(l => ({ text: l.replace(/^[-+] ?/, ''), included: !l.startsWith('-') }));
-  const item = {
-    id:       newId(),
-    name:     req.body.name,
-    price:    Number(req.body.price),
-    featured: req.body.featured === 'true',
-    features,
-    active:   req.body.active !== 'false'
-  };
-  items.push(item);
-  await saveContent('packages', items);
-  res.json({ success: true, item });
-});
-app.post('/admin/packages/update/:id', requireAdmin, async (req, res) => {
-  const items = await loadContent('packages');
-  const idx = items.findIndex(x => x.id === req.params.id);
-  if (idx !== -1) {
-    const features = (req.body.featuresRaw || '').split('\n')
-      .map(l => l.trim()).filter(Boolean)
-      .map(l => ({ text: l.replace(/^[-+] ?/, ''), included: !l.startsWith('-') }));
-    const price = parseFloat(req.body.price);
-    items[idx] = {
-      ...items[idx],
-      name:     req.body.name     || items[idx].name,
-      price:    isNaN(price)      ? items[idx].price : price,
-      featured: req.body.featured === 'true',
-      features: features.length   ? features : items[idx].features,
-      active:   req.body.active   !== 'false'
-    };
-  }
-  await saveContent('packages', items);
-  res.json({ success: true });
-});
-app.post('/admin/packages/delete/:id', requireAdmin, async (req, res) => {
-  const items = await loadContent('packages');
-  await saveContent('packages', items.filter(x => x.id !== req.params.id));
-  res.json({ success: true });
-});
-app.post('/admin/packages/toggle/:id', requireAdmin, async (req, res) => {
-  const items = await loadContent('packages');
-  const item = items.find(x => x.id === req.params.id);
-  if (item) item.active = !item.active;
-  await saveContent('packages', items);
-  res.json({ success: true, active: item ? item.active : null });
-});
-
-// ── Cities CRUD ───────────────────────────────────────────────────
-app.post('/admin/cities/add', requireAdmin, async (req, res) => {
-  const items = await loadContent('cities');
-  items.push({ id: newId(), ...req.body, active: req.body.active !== 'false' });
-  await saveContent('cities', items);
-  res.json({ success: true });
-});
-app.post('/admin/cities/update/:id', requireAdmin, async (req, res) => {
-  const items = await loadContent('cities');
-  const idx = items.findIndex(x => x.id === req.params.id);
-  if (idx !== -1) items[idx] = { ...items[idx], ...req.body, active: req.body.active !== 'false' };
-  await saveContent('cities', items);
-  res.json({ success: true });
-});
-app.post('/admin/cities/delete/:id', requireAdmin, async (req, res) => {
-  const items = await loadContent('cities');
-  await saveContent('cities', items.filter(x => x.id !== req.params.id));
-  res.json({ success: true });
-});
-app.post('/admin/cities/toggle/:id', requireAdmin, async (req, res) => {
-  const items = await loadContent('cities');
-  const item = items.find(x => x.id === req.params.id);
-  if (item) item.active = !item.active;
-  await saveContent('cities', items);
-  res.json({ success: true, active: item ? item.active : null });
-});
-
-// ── Clubs CRUD ────────────────────────────────────────────────────
-app.post('/admin/clubs/add', requireAdmin, async (req, res) => {
-  const items = await loadContent('clubs');
-  const perks = (req.body.perksRaw || '').split(',').map(p => p.trim()).filter(Boolean);
-  items.push({ id: newId(), name: req.body.name, type: req.body.type,
-    emoji: req.body.emoji || '🎵', description: req.body.description, perks, active: req.body.active !== 'false' });
-  await saveContent('clubs', items);
-  res.json({ success: true });
-});
-app.post('/admin/clubs/update/:id', requireAdmin, async (req, res) => {
-  const items = await loadContent('clubs');
-  const idx = items.findIndex(x => x.id === req.params.id);
-  if (idx !== -1) {
-    const perks = (req.body.perksRaw || '').split(',').map(p => p.trim()).filter(Boolean);
-    items[idx] = { ...items[idx], name: req.body.name, type: req.body.type,
-      emoji: req.body.emoji || items[idx].emoji, description: req.body.description,
-      perks, active: req.body.active !== 'false' };
-  }
-  await saveContent('clubs', items);
-  res.json({ success: true });
-});
-app.post('/admin/clubs/delete/:id', requireAdmin, async (req, res) => {
-  const items = await loadContent('clubs');
-  await saveContent('clubs', items.filter(x => x.id !== req.params.id));
-  res.json({ success: true });
-});
-app.post('/admin/clubs/toggle/:id', requireAdmin, async (req, res) => {
-  const items = await loadContent('clubs');
-  const item = items.find(x => x.id === req.params.id);
-  if (item) item.active = !item.active;
-  await saveContent('clubs', items);
-  res.json({ success: true, active: item ? item.active : null });
-});
-
-// ── Itinerary CRUD ────────────────────────────────────────────────
-app.post('/admin/itinerary/day/add', requireAdmin, async (req, res) => {
-  const days = await loadContent('itinerary');
-  days.push({ id: newId(), day: req.body.day, active: true, items: [] });
-  await saveContent('itinerary', days);
-  res.json({ success: true });
-});
-app.post('/admin/itinerary/day/delete/:dayId', requireAdmin, async (req, res) => {
-  const days = await loadContent('itinerary');
-  await saveContent('itinerary', days.filter(d => d.id !== req.params.dayId));
-  res.json({ success: true });
-});
-app.post('/admin/itinerary/day/rename/:dayId', requireAdmin, async (req, res) => {
-  const days = await loadContent('itinerary');
-  const day = days.find(d => d.id === req.params.dayId);
-  if (day) day.day = req.body.day;
-  await saveContent('itinerary', days);
-  res.json({ success: true });
-});
-app.post('/admin/itinerary/item/add/:dayId', requireAdmin, async (req, res) => {
-  const days = await loadContent('itinerary');
-  const day = days.find(d => d.id === req.params.dayId);
-  if (day) day.items.push({ id: newId(), time: req.body.time, title: req.body.title, description: req.body.description });
-  await saveContent('itinerary', days);
-  res.json({ success: true });
-});
-app.post('/admin/itinerary/item/update/:dayId/:itemId', requireAdmin, async (req, res) => {
-  const days = await loadContent('itinerary');
-  const day = days.find(d => d.id === req.params.dayId);
-  if (day) {
-    const idx = day.items.findIndex(i => i.id === req.params.itemId);
-    if (idx !== -1) day.items[idx] = { ...day.items[idx], time: req.body.time, title: req.body.title, description: req.body.description };
-  }
-  await saveContent('itinerary', days);
-  res.json({ success: true });
-});
-app.post('/admin/itinerary/item/delete/:dayId/:itemId', requireAdmin, async (req, res) => {
-  const days = await loadContent('itinerary');
-  const day = days.find(d => d.id === req.params.dayId);
-  if (day) day.items = day.items.filter(i => i.id !== req.params.itemId);
-  await saveContent('itinerary', days);
-  res.json({ success: true });
-});
-
-// ── Stripe Checkout ───────────────────────────────────────────────
-app.post('/api/checkout', async (req, res) => {
+app.post('/api/checkout', needStore, wrap(async (req, res) => {
   if (!stripe) return res.status(503).json({ error: 'Booking is unavailable right now. Please email northboundweekends@gmail.com.' });
   const nights = Number(req.body.nights), guests = Number(req.body.guests);
-  // Price and dates are checked here, never taken from the browser.
+  // Price, dates and room availability are all checked here, never taken from the browser.
   const q = quote(nights, guests);
   if (!q) return res.status(400).json({ error: 'Please choose a package again.' });
   const stay = parseStay(req.body.date, nights);
   if (!stay) return res.status(400).json({ error: 'Please choose one of the pink dates.' });
+
+  if (req.body.previousHold) await dropHold(req.body.previousHold);
+  const holdId = await store.hold(nightsOf({ checkIn: stay.checkIn, nights }));
 
   const packageName = `${nights} night${nights > 1 ? 's' : ''} · ${guests} guest${guests > 1 ? 's' : ''}`;
   const weekend = `Northbound Weekend — ${stay.inLabel}`;
@@ -706,159 +139,40 @@ app.post('/api/checkout', async (req, res) => {
       allow_promotion_codes: true,
       line_items: lineItems,
       mode: 'payment',
+      expires_at: Math.floor(Date.now() / 1000) + 31 * 60, // the held room is released after this
       phone_number_collection: { enabled: true },
       custom_fields: [{ key: 'guestname', label: { type: 'custom', custom: 'Lead guest full name' }, type: 'text' }],
       custom_text: { submit: { message: `All sales are final. Everyone must be 19+ on check-in day with valid ID and border documents. [Booking policy](${SITE_URL}/faq#policy)` } },
       metadata: {
-        tripId: `weekend-${nights}n-${guests}g`, checkIn: stay.checkIn, checkOut: stay.checkOut, nights: String(nights),
+        tripId: `weekend-${nights}n-${guests}g`, holdId, rep: await store.activeRep(req.body.rep),
+        checkIn: stay.checkIn, checkOut: stay.checkOut, nights: String(nights),
         weekend, packageName, packagePrice: String(q.baseCents / 100), travelers: String(guests),
         baseCents: String(q.baseCents), matCents: String(q.matCents), hstCents: String(q.hstCents)
       },
       success_url: `${SITE_URL}/booking-success.html?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url:  `${SITE_URL}/packages.html?guests=${guests}`,
+      cancel_url: `${SITE_URL}/checkout-cancelled?hold=${holdId}&guests=${guests}`
     });
-    res.json({ url: s.url });
+    await store.attachSession(holdId, s.id);
+    res.json({ url: s.url, hold: holdId });
   } catch (err) {
+    await store.release(holdId).catch(() => {});
     console.error('Stripe checkout error:', err.message);
-    res.status(500).json({ error: 'Checkout didn’t open. Please try again.' });
+    res.status(502).json({ error: 'Checkout didn’t open. Please try again.' });
   }
-});
+}));
 
-// ── Admin: Bookings ───────────────────────────────────────────────
-app.get('/admin/api/bookings', requireAdmin, async (req, res) => {
-  res.json(await loadBookings());
-});
+app.get('/checkout-cancelled', wrap(async (req, res) => {
+  if (ready && stripe) await dropHold(req.query.hold).catch(() => {});
+  res.redirect(302, '/packages.html?guests=' + (parseInt(req.query.guests) || 4));
+}));
 
+app.post('/api/rep-application', needStore, wrap(async (req, res) => {
+  const r = await store.addRep(req.body);
+  mail.sendRepAlert(r).catch(e => console.error('Rep alert email failed:', e.message));
+  res.json({ success: true });
+}));
 
-// ── Rep Application ──────────────────────────────────────────────
-app.post('/api/rep-application', async (req, res) => {
-  const { name, email, phone, school, instagram, tiktok } = req.body;
-  if (!name || !email) return res.status(400).json({ error: 'Name and email are required.' });
-
-  const application = {
-    id: newId(), name, email,
-    phone: phone || '', school: school || '',
-    instagram: instagram || '', tiktok: tiktok || '',
-    status: 'new', submittedAt: new Date().toISOString()
-  };
-
-  if (pool) {
-    try {
-      await pool.query('INSERT INTO rep_applications (id, data) VALUES ($1, $2)',
-        [application.id, JSON.stringify(application)]);
-    } catch (dbErr) { console.error('DB save error:', dbErr.message); }
-  }
-
-  try {
-    const smtpUser = process.env.SMTP_USER || process.env.GMAIL_USER;
-    const smtpPass = process.env.SMTP_PASS || process.env.GMAIL_APP_PASS;
-    if (smtpUser && smtpPass) {
-      const transporter = nodemailer.createTransport({
-        host: process.env.SMTP_HOST || 'smtp.gmail.com',
-        port: parseInt(process.env.SMTP_PORT || '587'),
-        secure: false,
-        auth: { user: smtpUser, pass: smtpPass }
-      });
-      await transporter.sendMail({
-        from: process.env.SMTP_FROM ? MAIL_FROM : '"NorthBound Weekends" <' + smtpUser + '>',
-        to: 'northboundweekends@gmail.com',
-        subject: 'New Rep Application: ' + name,
-        html: '<h2>New Rep Application</h2>' +
-          '<p><strong>Name:</strong> ' + esc(name) + '</p>' +
-          '<p><strong>Email:</strong> ' + esc(email) + '</p>' +
-          '<p><strong>Phone:</strong> ' + esc(phone || 'N/A') + '</p>' +
-          '<p><strong>School:</strong> ' + esc(school || 'N/A') + '</p>' +
-          '<p><strong>Instagram:</strong> ' + esc(instagram || 'N/A') + '</p>' +
-          '<p><strong>TikTok:</strong> ' + esc(tiktok || 'N/A') + '</p>' +
-          '<hr><p style="color:#888">Submitted ' + new Date().toISOString() + '</p>'
-      });
-      console.log('Rep email sent for:', name);
-    } else {
-      console.log('SMTP not configured — rep saved to DB only');
-    }
-  } catch (emailErr) { console.error('Rep email error:', emailErr.message); }
-
-  res.json({ success: true, message: 'Application submitted!' });
-});
-
-app.get('/admin/api/rep-applications', requireAdmin, async (req, res) => {
-  if (pool) {
-    const { rows } = await pool.query('SELECT data FROM rep_applications ORDER BY created_at DESC');
-    return res.json(rows.map(r => r.data));
-  }
-  res.json([]);
-});
-
-// ── SEO: robots.txt + sitemap ────────────────────────────────────
-app.get('/robots.txt', (req, res) => {
-  res.type('text/plain').send(
-    'User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /admin/*\n\nSitemap: https://www.northboundweekends.com/sitemap.xml'
-  );
-});
-app.get('/sitemap.xml', (req, res) => {
-  const base = 'https://www.northboundweekends.com';
-  const urls = ['/', '/packages', '/included', '/clubs', '/travel', '/rep'];
-  res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls.map(u => `  <url><loc>${base}${u}</loc></url>`).join('\n')}
-</urlset>`);
-});
-
-// ── Catch-all ────────────────────────────────────────────────────
-// Nightlife Photos API
-app.get('/api/nightlife-photos', async (req, res) => {
-  try {
-    const r = await pool.query('SELECT id, filename, caption, sort_order FROM nightlife_photos ORDER BY sort_order ASC, created_at DESC');
-    res.json({ photos: r.rows });
-  } catch(e) { res.json({ photos: [] }); }
-});
-
-app.get('/api/nightlife-photos/:id/image', async (req, res) => {
-  try {
-    const r = await pool.query('SELECT image_data, content_type FROM nightlife_photos WHERE id = $1', [req.params.id]);
-    if (r.rows.length === 0) return res.status(404).send('Not found');
-    const p = r.rows[0];
-    res.set('Content-Type', p.content_type || 'image/jpeg');
-    res.set('Cache-Control', 'public, max-age=86400');
-    res.send(Buffer.from(p.image_data, 'base64'));
-  } catch(e) { res.status(500).send('Error'); }
-});
-
-app.post('/api/admin/nightlife-photos', memUpload.single('photo'), async (req, res) => {
-  if (!req.session || !req.session.isAdmin) return res.status(401).json({ error: 'Unauthorized' });
-  if (!req.file) return res.status(400).json({ error: 'No file' });
-  try {
-    const b64 = req.file.buffer.toString('base64');
-    const r = await pool.query(
-      'INSERT INTO nightlife_photos (filename, caption, image_data, content_type, sort_order) VALUES ($1, $2, $3, $4, $5) RETURNING id',
-      [req.file.originalname, req.body.caption || '', b64, req.file.mimetype, parseInt(req.body.sort_order) || 0]
-    );
-    res.json({ success: true, id: r.rows[0].id });
-  } catch(e) { console.error('PHOTO UPLOAD ERR:', e); res.status(500).json({ error: 'Upload failed: ' + e.message }); }
-});
-
-app.delete('/api/admin/nightlife-photos/:id', async (req, res) => {
-  if (!req.session || !req.session.isAdmin) return res.status(401).json({ error: 'Unauthorized' });
-  try { await pool.query('DELETE FROM nightlife_photos WHERE id = $1', [req.params.id]); res.json({ success: true }); }
-  catch(e) { res.status(500).json({ error: 'Delete failed' }); }
-});
-
-app.put('/api/admin/nightlife-photos/:id', async (req, res) => {
-  if (!req.session || !req.session.isAdmin) return res.status(401).json({ error: 'Unauthorized' });
-  try {
-    const { caption, sort_order } = req.body;
-    await pool.query('UPDATE nightlife_photos SET caption = $1, sort_order = $2 WHERE id = $3',
-      [caption || '', parseInt(sort_order) || 0, req.params.id]);
-    res.json({ success: true });
-  } catch(e) { res.status(500).json({ error: 'Update failed' }); }
-});
-
-
-// Past event pages (Benny Benassi, SYNC Festival) now lead to the packages page.
-app.get(['/benny-benassi', '/sync-fest'], (req, res) => res.redirect(302, '/packages'));
-
-// ── Tracking: paid-session lookup for the GA4/Meta purchase event ─
-// Works for both Stripe flows (/api/checkout and /api/book/:event). Returns no PII.
+// Paid-session lookup for the analytics purchase event. Returns no personal details.
 app.get('/api/checkout-session', async (req, res) => {
   const id = String(req.query.session_id || '');
   if (!stripe || !/^cs_(test|live)_[A-Za-z0-9]+$/.test(id)) return res.status(400).json({ error: 'Invalid session' });
@@ -885,21 +199,99 @@ app.get('/api/checkout-session', async (req, res) => {
   }
 });
 
-app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+// ── Admin ────────────────────────────────────────────────────────
+// ADMIN_USER / ADMIN_PASS, plus an optional second login: ADMIN_USER_2 / ADMIN_PASS_2
+const logins = [[process.env.ADMIN_USER, process.env.ADMIN_PASS], [process.env.ADMIN_USER_2, process.env.ADMIN_PASS_2]].filter(([u, p]) => u && p);
+if (!logins.length) console.error('Admin is locked: set ADMIN_USER and ADMIN_PASS.');
+const same = (a, b) => { const h = v => crypto.createHash('sha256').update(String(v)).digest(); return crypto.timingSafeEqual(h(a), h(b)); };
+
+app.use(session({
+  store: pool ? new pgSession({ pool, createTableIfMissing: true }) : undefined,
+  secret: process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
+  resave: false, saveUninitialized: false, name: 'nb.sid',
+  cookie: { maxAge: 12 * 60 * 60 * 1000, httpOnly: true, sameSite: 'lax', secure: 'auto' }
+}));
+const page = f => (req, res) => res.set('Cache-Control', 'no-store').set('X-Robots-Tag', 'noindex').sendFile(path.join(__dirname, 'admin', f));
+const admin = (req, res, next) => {
+  if (req.session.user) return next();
+  if (req.originalUrl.startsWith('/admin/api/')) return res.status(401).json({ error: 'You’ve been signed out. Refresh the page to sign in.' });
+  res.redirect('/admin/login');
+};
+
+app.get('/admin/login', page('login.html'));
+app.post('/admin/login', limit(10, { skipSuccessfulRequests: true, requestWasSuccessful: (req, res) => res.locals.ok === true, handler: (req, res) => res.redirect('/admin/login?error=2') }), (req, res, next) => {
+  const hit = logins.find(([u, p]) => same(u, req.body.username) & same(p, req.body.password));
+  if (!hit) return res.redirect('/admin/login?error=1');
+  req.session.regenerate(err => {
+    if (err) return next(err);
+    res.locals.ok = true;
+    req.session.user = hit[0];
+    req.session.save(e => e ? next(e) : res.redirect('/admin'));
+  });
+});
+app.post('/admin/logout', (req, res) => req.session.destroy(() => res.redirect('/admin/login')));
+app.get('/admin', admin, page('dashboard.html'));
+
+const api = express.Router();
+// Browsers can't send this type cross-site without permission, which blocks forged requests.
+api.use((req, res, next) => req.method === 'GET' || req.is('application/json') ? next() : res.status(415).json({ error: 'JSON only' }));
+api.get('/state', wrap(async (req, res) => {
+  const [inv, bookings, reps] = await Promise.all([store.inventory(), store.allBookings(), store.reps()]);
+  res.set('Cache-Control', 'no-store').json({
+    user: req.session.user, today: todayInWindsor(), testMode: /^sk_test_/.test(process.env.STRIPE_SECRET_KEY || ''), siteUrl: SITE_URL,
+    prices: [1, 2].map(n => [1, 2, 3, 4].map(g => quote(n, g).totalCents)), ...inv, bookings, reps
+  });
+}));
+api.post('/rooms', wrap(async (req, res) => { await store.setDefaultRooms(req.body.rooms); res.json({ ok: true }); }));
+api.post('/nights', wrap(async (req, res) => { await store.setNights(req.body.dates, req.body); res.json({ ok: true }); }));
+api.post('/bookings', wrap(async (req, res) => {
+  let b = await store.addManual(req.body, req.session.user);
+  if (req.body.sendEmail && b.email) b = await confirmByEmail(b, req.session.user);
+  res.json(b);
+}));
+api.post('/bookings/:id', wrap(async (req, res) => res.json(await store.edit(req.params.id, req.body, req.session.user))));
+api.post('/bookings/:id/cancel', wrap(async (req, res) => res.json(await store.setStatus(req.params.id, 'cancelled', req.session.user))));
+api.post('/bookings/:id/restore', wrap(async (req, res) => res.json(await store.setStatus(req.params.id, 'confirmed', req.session.user, req.body.force))));
+api.post('/bookings/:id/email', wrap(async (req, res) => {
+  const b = await store.get(req.params.id);
+  if (!b.email || !b.checkIn) throw new Refused('Add an email address and check-in date first.');
+  if (b.status === 'cancelled') throw new Refused('This booking is cancelled.');
+  res.json(await confirmByEmail(b, req.session.user));
+}));
+api.post('/reps', wrap(async (req, res) => res.json(await store.addRep(req.body))));
+api.post('/reps/:id', wrap(async (req, res) => res.json(await store.editRep(req.params.id, req.body))));
+app.use('/admin/api', admin, needStore, api);
+
+// ── SEO ──────────────────────────────────────────────────────────
+app.get('/robots.txt', (req, res) => {
+  res.type('text/plain').send(
+    'User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /admin/*\n\nSitemap: https://www.northboundweekends.com/sitemap.xml'
+  );
+});
+app.get('/sitemap.xml', (req, res) => {
+  const base = 'https://www.northboundweekends.com';
+  const urls = ['/', '/packages', '/included', '/clubs', '/travel', '/rep'];
+  res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map(u => `  <url><loc>${base}${u}</loc></url>`).join('\n')}
+</urlset>`);
 });
 
-// ── Boot ──────────────────────────────────────────────────────────
-initDB()
-  .then(() => {
-    
-app.listen(PORT, '0.0.0.0', () => {
-      console.log(`NorthBound running on port ${PORT} | DB: ${pool ? 'PostgreSQL' : 'file system'}`);
-    });
-  })
-  .catch(err => {
-    console.error('DB init failed — starting without DB:', err.message);
-    app.listen(PORT, '0.0.0.0', () => {
-      console.log(`NorthBound running on port ${PORT} | DB: file system (fallback)`);
-    });
-  });
+app.get('*', (req, res) => res.redirect(302, '/'));
+
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (err instanceof Refused) return res.status(409).json({ error: err.message, full: err.full });
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Bad request' });
+  console.error(req.method, req.path, err.stack || err.message);
+  res.status(500).json({ error: 'Something went wrong. Please try again.' });
+});
+
+// ── Boot ─────────────────────────────────────────────────────────
+async function connect(tries = 0) {
+  if (!store) return console.error('No DATABASE_URL: bookings are closed.');
+  try { await store.init(); ready = true; console.log('Database ready'); }
+  catch (e) { console.error('Database not ready:', e.message); setTimeout(() => connect(tries + 1), Math.min(30000, 2000 * (tries + 1))); }
+}
+connect();
+app.listen(PORT, '0.0.0.0', () => console.log(`NorthBound running on port ${PORT}`));

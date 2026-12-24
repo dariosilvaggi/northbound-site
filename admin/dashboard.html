@@ -1,855 +1,151 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NorthBound — Admin</title>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Northbound admin</title><link rel="icon" href="/logo-sm.webp">
 <style>
-*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
-body{font-family:'Segoe UI',system-ui,sans-serif;background:#0a0a0f;color:#e8e0d0;min-height:100vh;display:flex;flex-direction:column;}
-.topbar{background:#111118;border-bottom:1px solid rgba(255,255,255,0.06);padding:0 1.5rem;height:58px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;}
-.topbar-left{display:flex;align-items:center;gap:.6rem;}
-.topbar-left img{height:32px;width:auto;}
-.topbar-title{font-size:.9rem;font-weight:700;letter-spacing:.06em;background:linear-gradient(135deg,#C8974E,#e8c080);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;}
-.topbar-sub{font-size:.68rem;color:#555;letter-spacing:.1em;text-transform:uppercase;}
-.topbar-right{display:flex;align-items:center;gap:1rem;}
-.btn-logout{background:transparent;border:1px solid rgba(255,255,255,0.1);border-radius:6px;padding:.35rem .85rem;color:#888;font-size:.78rem;cursor:pointer;font-family:inherit;transition:all .2s;text-decoration:none;}
-.btn-logout:hover{border-color:rgba(200,151,78,.4);color:#C8974E;}
-.visit-link{font-size:.78rem;color:#555;text-decoration:none;transition:color .2s;}
-.visit-link:hover{color:#C8974E;}
-.layout{display:flex;flex:1;overflow:hidden;height:calc(100vh - 58px);}
-.sidebar{width:195px;background:#0d0d14;border-right:1px solid rgba(255,255,255,0.05);padding:1.25rem 0;flex-shrink:0;overflow-y:auto;}
-.nav-label{font-size:.6rem;letter-spacing:.12em;text-transform:uppercase;color:#444;padding:.5rem 1.25rem .35rem;}
-.nav-item{display:flex;align-items:center;gap:.55rem;padding:.58rem 1.25rem;font-size:.82rem;color:#888;cursor:pointer;transition:all .15s;border-left:2px solid transparent;text-decoration:none;}
-.nav-item:hover{color:#ccc;background:rgba(255,255,255,.03);}
-.nav-item.active{color:#C8974E;border-left-color:#C8974E;background:rgba(200,151,78,.07);}
-.nav-icon{font-size:.95rem;width:18px;text-align:center;}
-.main{flex:1;overflow-y:auto;padding:2rem;}
-.panel{display:none;}
-.panel.active{display:block;}
-.panel-title{font-size:1.3rem;font-weight:700;margin-bottom:.3rem;}
-.panel-sub{font-size:.82rem;color:#666;margin-bottom:1.75rem;}
-.card{background:#111118;border:1px solid rgba(200,151,78,.15);border-radius:14px;padding:1.5rem;margin-bottom:1.5rem;}
-.card-heading{font-size:.72rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#C8974E;margin-bottom:1.1rem;}
-.form-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:.8rem;align-items:end;}
-.form-grid.two{grid-template-columns:1fr 1fr;}
-.fg{display:flex;flex-direction:column;gap:.32rem;}
-.fg.full{grid-column:1/-1;}
-label{font-size:.7rem;color:#888;letter-spacing:.06em;text-transform:uppercase;}
-input[type=text],input[type=number],input[type=url],select,textarea{width:100%;background:#0d0d14;border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:.58rem .82rem;color:#f0e8d8;font-size:.87rem;font-family:inherit;outline:none;transition:border-color .2s;}
-input:focus,select:focus,textarea:focus{border-color:rgba(200,151,78,.5);}
-textarea{resize:vertical;min-height:78px;line-height:1.5;}
-select{cursor:pointer;}
-select option{background:#0d0d14;}
-.btn-add{background:linear-gradient(135deg,#C8974E,#b07030);border:none;border-radius:8px;padding:.58rem 1.35rem;color:#0a0a0f;font-size:.83rem;font-weight:700;cursor:pointer;font-family:inherit;transition:opacity .2s;margin-top:.6rem;}
-.btn-add:hover{opacity:.85;}
-.section-bar{display:flex;align-items:center;justify-content:space-between;margin-bottom:.8rem;}
-.section-label{font-size:.88rem;font-weight:600;color:#ccc;}
-.count-badge{font-size:.68rem;background:rgba(200,151,78,.15);color:#C8974E;border:1px solid rgba(200,151,78,.2);border-radius:20px;padding:.15rem .6rem;font-weight:600;}
-.item-list{display:flex;flex-direction:column;gap:.55rem;}
-.item-row{background:#111118;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:.8rem 1rem;display:flex;align-items:flex-start;gap:.8rem;transition:border-color .2s;}
-.item-row:hover{border-color:rgba(200,151,78,.2);}
-.item-row.inactive{opacity:.4;}
-.item-main{flex:1;min-width:0;}
-.item-title{font-size:.88rem;font-weight:600;color:#e8e0d0;margin-bottom:.22rem;}
-.item-meta{font-size:.74rem;color:#666;display:flex;flex-wrap:wrap;gap:.4rem;}
-.item-tag{background:rgba(255,255,255,.05);border-radius:4px;padding:.08rem .42rem;font-size:.7rem;color:#888;}
-.item-actions{display:flex;gap:.38rem;flex-shrink:0;align-items:center;}
-.btn-sm-edit{padding:.32rem .7rem;border-radius:6px;border:1px solid rgba(255,255,255,.1);background:transparent;color:#aaa;font-size:.72rem;cursor:pointer;font-family:inherit;transition:all .2s;white-space:nowrap;}
-.btn-sm-edit:hover{border-color:rgba(200,151,78,.4);color:#C8974E;}
-.btn-sm-toggle{padding:.32rem .7rem;border-radius:6px;font-size:.72rem;cursor:pointer;font-family:inherit;white-space:nowrap;border:1px solid rgba(50,200,100,.25);background:transparent;color:#50d080;transition:all .2s;}
-.btn-sm-toggle.off{border-color:rgba(255,255,255,.08);color:#555;}
-.btn-sm-toggle:hover{opacity:.75;}
-.btn-sm-del{padding:.32rem .6rem;border-radius:6px;border:1px solid rgba(182,30,26,.2);background:transparent;color:#c06060;font-size:.72rem;cursor:pointer;font-family:inherit;transition:all .2s;}
-.btn-sm-del:hover{background:rgba(182,30,26,.1);border-color:rgba(182,30,26,.4);}
-.empty-state{text-align:center;padding:2.5rem 1rem;color:#444;font-size:.85rem;border:1px dashed rgba(255,255,255,.05);border-radius:10px;}
-.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:1000;align-items:center;justify-content:center;}
-.modal-overlay.open{display:flex;}
-.modal{background:#111118;border:1px solid rgba(200,151,78,.2);border-radius:16px;padding:1.75rem;width:100%;max-width:500px;max-height:90vh;overflow-y:auto;}
-.modal-title{font-size:1.05rem;font-weight:700;margin-bottom:1.2rem;}
-.modal-actions{display:flex;gap:.7rem;justify-content:flex-end;margin-top:1.2rem;}
-.btn-cancel{padding:.52rem 1rem;border-radius:8px;border:1px solid rgba(255,255,255,.1);background:transparent;color:#888;font-size:.83rem;cursor:pointer;font-family:inherit;}
-.btn-save{padding:.52rem 1.25rem;border-radius:8px;background:linear-gradient(135deg,#C8974E,#b07030);border:none;color:#0a0a0f;font-size:.83rem;font-weight:700;cursor:pointer;font-family:inherit;}
-.day-block{background:#111118;border:1px solid rgba(255,255,255,.06);border-radius:12px;margin-bottom:1rem;overflow:hidden;}
-.day-header{display:flex;align-items:center;justify-content:space-between;padding:.8rem 1rem;background:rgba(200,151,78,.05);border-bottom:1px solid rgba(255,255,255,.05);}
-.day-lbl{font-size:.9rem;font-weight:700;color:#C8974E;}
-.day-items{padding:.7rem 1rem;}
-.tl-row{display:flex;align-items:flex-start;gap:.7rem;padding:.55rem 0;border-bottom:1px solid rgba(255,255,255,.04);}
-.tl-row:last-child{border-bottom:none;}
-.tl-time{font-size:.76rem;color:#C8974E;min-width:68px;font-weight:600;padding-top:2px;}
-.tl-info{flex:1;}
-.tl-name{font-size:.84rem;font-weight:600;color:#e8e0d0;}
-.tl-desc{font-size:.74rem;color:#666;margin-top:2px;}
-.tl-acts{display:flex;gap:.38rem;flex-shrink:0;}
-.day-add{padding:.7rem 1rem;background:rgba(0,0,0,.2);border-top:1px solid rgba(255,255,255,.04);}
-.day-add-lbl{font-size:.65rem;letter-spacing:.08em;text-transform:uppercase;color:#555;margin-bottom:.55rem;}
-.day-add-row{display:grid;grid-template-columns:95px 1fr;gap:.45rem;}
-.btn-add-item{padding:.48rem .95rem;border-radius:6px;background:rgba(200,151,78,.12);border:1px solid rgba(200,151,78,.28);color:#C8974E;font-size:.74rem;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap;transition:all .2s;margin-top:.45rem;}
-.btn-add-item:hover{background:rgba(200,151,78,.22);}
-.form-group{flex:1;min-width:170px;}
-.file-label{display:flex;align-items:center;gap:.55rem;background:#0d0d14;border:1px dashed rgba(200,151,78,.3);border-radius:8px;padding:.58rem .82rem;cursor:pointer;font-size:.84rem;color:#888;transition:all .2s;}
-.file-label:hover,.file-label.has-file{border-color:#C8974E;color:#C8974E;}
-input[type=file]{display:none;}
-.btn-upload{background:linear-gradient(135deg,#C8974E,#b07030);border:none;border-radius:8px;padding:.58rem 1.25rem;color:#0a0a0f;font-size:.83rem;font-weight:700;cursor:pointer;font-family:inherit;height:40px;}
-.form-row{display:flex;gap:1rem;align-items:flex-end;flex-wrap:wrap;}
-.hint{font-size:.7rem;color:#444;margin-top:.55rem;}
-.banner-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.9rem;}
-.banner-card{background:#111118;border:1px solid rgba(255,255,255,.07);border-radius:12px;overflow:hidden;transition:border-color .2s;}
-.banner-card:hover{border-color:rgba(200,151,78,.2);}
-.banner-card.inactive{opacity:.45;}
-.banner-img-wrap{position:relative;height:128px;background:#0d0d14;overflow:hidden;}
-.banner-img-wrap img{width:100%;height:100%;object-fit:cover;}
-.banner-status{position:absolute;top:7px;right:7px;font-size:.64rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;padding:.18rem .52rem;border-radius:20px;}
-.banner-status.active{background:rgba(50,200,100,.2);color:#50d080;border:1px solid rgba(50,200,100,.3);}
-.banner-status.inactive{background:rgba(150,150,150,.15);color:#888;border:1px solid rgba(150,150,150,.2);}
-.banner-body{padding:.75rem;}
-.banner-url{font-size:.73rem;color:#666;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:.6rem;}
-.banner-url a{color:#C8974E;text-decoration:none;}
-.banner-actions{display:flex;gap:.42rem;}
-.btn-toggle{flex:1;padding:.38rem .5rem;border-radius:6px;border:1px solid rgba(255,255,255,.1);background:transparent;color:#aaa;font-size:.72rem;cursor:pointer;font-family:inherit;transition:all .2s;}
-.btn-toggle.active{border-color:rgba(50,200,100,.3);color:#50d080;background:rgba(50,200,100,.05);}
-.btn-toggle:hover{opacity:.8;}
-.btn-delete{padding:.38rem .58rem;border-radius:6px;border:1px solid rgba(182,30,26,.2);background:transparent;color:#c06060;font-size:.72rem;cursor:pointer;font-family:inherit;}
-.btn-delete:hover{background:rgba(182,30,26,.1);}
-</style>
-</head>
-<body>
-<div class="topbar">
-  <div class="topbar-left">
-    <img src="/logo.png" alt="NorthBound">
-    <div><div class="topbar-title">NORTHBOUND</div><div class="topbar-sub">Admin</div></div>
-  </div>
-  <div class="topbar-right">
-    <a href="/" class="visit-link" target="_blank">View site ↗</a>
-    <a href="/admin/logout" class="btn-logout">Sign out</a>
-  </div>
-</div>
-<div class="layout">
-  <nav class="sidebar">
-    <div class="nav-label">Content</div>
-    <a class="nav-item active" data-panel="weekends" href="#"><span class="nav-icon">📅</span> Weekends</a>
-    <a class="nav-item" data-panel="packages" href="#"><span class="nav-icon">📦</span> Packages</a>
-    <a class="nav-item" data-panel="cities" href="#"><span class="nav-icon">🚌</span> Pickup Cities</a>
-    <a class="nav-item" data-panel="clubs" href="#"><span class="nav-icon">🌙</span> Nightlife</a>
-    <a class="nav-item" data-panel="itinerary" href="#"><span class="nav-icon">🗓</span> Itinerary</a>
-    <div class="nav-label" style="margin-top:.75rem">Marketing</div>
-    <a class="nav-item" data-panel="banners" href="#"><span class="nav-icon">🖼</span> Banners</a>
-    <div class="nav-label" style="margin-top:.75rem">Sales</div>
-    <a class="nav-item" data-panel="bookings" href="#"><span class="nav-icon">💳</span> Bookings</a>
-  </nav>
-  <main class="main">
-
-    <!-- WEEKENDS -->
-    <div class="panel active" id="panel-weekends">
-      <div class="panel-title">Grab Your Spot</div>
-      <p class="panel-sub">Manage upcoming weekend trips. Toggle to hide without deleting.</p>
-      <div class="card">
-        <div class="card-heading">Add New Trip</div>
-        <div class="form-grid">
-          <div class="fg"><label>Trip Name</label><input type="text" id="wk-name" placeholder="Spring Kickoff Weekend"></div>
-          <div class="fg"><label>Date Range</label><input type="text" id="wk-date" placeholder="APR 10 – 12"></div>
-          <div class="fg"><label>Departure City</label><input type="text" id="wk-city" placeholder="Detroit, MI"></div>
-          <div class="fg"><label>Nights</label><input type="number" id="wk-nights" placeholder="2" min="1"></div>
-          <div class="fg"><label>Clubs Label</label><input type="text" id="wk-clubs" placeholder="3 clubs"></div>
-          <div class="fg"><label>Spots Left</label><input type="number" id="wk-spots" placeholder="20" min="0"></div>
-          <div class="fg"><label>Price ($)</label><input type="number" id="wk-price" placeholder="199"></div>
-          <div class="fg"><label>Badge</label>
-            <select id="wk-badge"><option value="">None</option><option value="hot">Selling Fast</option><option value="new">New</option><option value="ltd">Limited</option><option value="vip">VIP Only</option></select>
-          </div>
-        </div>
-        <button class="btn-add" data-action="addWeekend">+ Add Trip</button>
-        <div id="wk-add-err" style="display:none;color:#e05252;font-size:.82rem;margin-top:.4rem;"></div>
-      </div>
-      <div class="section-bar"><span class="section-label">All Trips</span><span class="count-badge" id="wk-count">0</span></div>
-      <div class="item-list" id="weekends-list"></div>
-    </div>
-
-    <!-- PACKAGES -->
-    <div class="panel" id="panel-packages">
-      <div class="panel-title">Choose Your Experience</div>
-      <p class="panel-sub">Manage packages. Prefix a feature with <strong style="color:#C8974E">-</strong> to mark it as not included.</p>
-      <div class="card">
-        <div class="card-heading">Add New Package</div>
-        <div class="form-grid two">
-          <div class="fg"><label>Package Name</label><input type="text" id="pkg-name" placeholder="Standard"></div>
-          <div class="fg"><label>Price ($)</label><input type="number" id="pkg-price" placeholder="249"></div>
-          <div class="fg"><label>Featured Card</label><select id="pkg-featured"><option value="false">No</option><option value="true">Yes — highlight this card</option></select></div>
-          <div class="fg full"><label>Features (one per line — prefix "-" for excluded)</label>
-            <textarea id="pkg-features" rows="6" placeholder="Round-trip chartered coach&#10;Nightclub entry (3 venues)&#10;Hotel stay&#10;- VIP access&#10;- Drink specials"></textarea>
-          </div>
-        </div>
-        <button class="btn-add" data-action="addPackage">+ Add Package</button>
-        <div id="pkg-add-err" style="display:none;color:#e05252;font-size:.82rem;margin-top:.4rem;"></div>
-      </div>
-      <div class="section-bar"><span class="section-label">All Packages</span><span class="count-badge" id="pkg-count">0</span></div>
-      <div class="item-list" id="packages-list"></div>
-    </div>
-
-    <!-- CITIES -->
-    <div class="panel" id="panel-cities">
-      <div class="panel-title">We Pick You Up</div>
-      <p class="panel-sub">Manage departure cities shown in the pickup grid.</p>
-      <div class="card">
-        <div class="card-heading">Add Departure City</div>
-        <div class="form-grid">
-          <div class="fg"><label>City & State</label><input type="text" id="cty-city" placeholder="Detroit, MI"></div>
-          <div class="fg"><label>Distance to Windsor</label><input type="text" id="cty-dist" placeholder="30 min to Windsor"></div>
-          <div class="fg"><label>Frequency</label><input type="text" id="cty-freq" placeholder="Every weekend"></div>
-        </div>
-        <button class="btn-add" data-action="addCity">+ Add City</button>
-        <div id="cty-add-err" style="display:none;color:#e05252;font-size:.82rem;margin-top:.4rem;"></div>
-      </div>
-      <div class="section-bar"><span class="section-label">All Departure Cities</span><span class="count-badge" id="cty-count">0</span></div>
-      <div class="item-list" id="cities-list"></div>
-    </div>
-
-    <!-- CLUBS -->
-    <div class="panel" id="panel-clubs">
-      <div class="panel-title">Where the Night Takes You</div>
-      <p class="panel-sub">Manage Windsor nightlife venues displayed on the site.</p>
-      <div class="card">
-        <div class="card-heading">Add Venue</div>
-        <div class="form-grid">
-          <div class="fg"><label>Venue Name</label><input type="text" id="cl-name" placeholder="Ariius Nightclub"></div>
-          <div class="fg"><label>Type</label><input type="text" id="cl-type" placeholder="Premium Nightclub"></div>
-          <div class="fg"><label>Emoji Icon</label><input type="text" id="cl-emoji" placeholder="🎵" style="max-width:80px"></div>
-          <div class="fg full"><label>Description</label><textarea id="cl-desc" rows="2" placeholder="Multi-level venue with top DJs..."></textarea></div>
-          <div class="fg full"><label>Perks (comma-separated)</label><input type="text" id="cl-perks" placeholder="Skip the Line, VIP Sections, Rooftop"></div>
-        </div>
-        <button class="btn-add" data-action="addClub">+ Add Venue</button>
-        <div id="cl-add-err" style="display:none;color:#e05252;font-size:.82rem;margin-top:.4rem;"></div>
-      </div>
-      <div class="section-bar"><span class="section-label">All Venues</span><span class="count-badge" id="cl-count">0</span></div>
-      <div class="item-list" id="clubs-list"></div>
-
-      <!-- Nightlife Photos Section -->
-      <div style="margin-top:40px;padding-top:30px;border-top:1px solid rgba(200,151,78,0.15);">
-        <div class="panel-title" style="font-size:1.3rem;">Carousel Photos</div>
-        <p class="panel-sub">Upload photos for the homepage nightlife carousel.</p>
-        <div class="card" style="margin-top:16px;">
-          <div style="font-weight:700;color:#d4a853;text-transform:uppercase;font-size:.75rem;letter-spacing:.08em;margin-bottom:12px;">Upload Photos</div>
-          <div id="photoDropZone" style="border:2px dashed rgba(200,151,78,0.3);border-radius:10px;padding:30px;text-align:center;cursor:pointer;transition:border-color 0.3s;">
-            <input type="file" id="photoFileInput" accept="image/*" multiple style="display:none">
-            <p style="color:#d4a853;font-weight:600;">Click or drag photos here</p>
-            <p style="color:#666;font-size:.85rem;margin-top:6px;">JPG, PNG, WebP &mdash; Max 10MB each</p>
-          </div>
-          <div id="photoStatus" style="display:none;padding:10px;margin-top:10px;border-radius:6px;font-size:.9rem;"></div>
-        </div>
-        <div class="section-bar" style="margin-top:20px;">
-          <span>All Photos</span><span class="count-badge" id="photoCount">0</span>
-        </div>
-        <div id="photoGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px;margin-top:12px;"></div>
-      </div>
-    </div>
-
-    <!-- ITINERARY -->
-    <div class="panel" id="panel-itinerary">
-      <div class="panel-title">Sample Itinerary</div>
-      <p class="panel-sub">Manage days and timeline items for the sample itinerary section.</p>
-      <div class="card">
-        <div class="card-heading">Add Day</div>
-        <div class="form-grid">
-          <div class="fg"><label>Day Label</label><input type="text" id="itin-day" placeholder="Friday"></div>
-        </div>
-        <button class="btn-add" data-action="addDay">+ Add Day</button>
-        <div id="itin-add-err" style="display:none;color:#e05252;font-size:.82rem;margin-top:.4rem;"></div>
-      </div>
-      <div id="itinerary-admin"></div>
-    </div>
-
-    <!-- BOOKINGS -->
-    <div class="panel" id="panel-bookings">
-      <div class="panel-title">Bookings</div>
-      <p class="panel-sub">Stripe deposit payments received. Each row is a completed checkout session.</p>
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.8rem">
-        <span class="section-label">All Bookings</span>
-        <span class="count-badge" id="bk-count">0</span>
-      </div>
-      <div class="card" style="padding:0;overflow:hidden">
-        <div id="bookings-table-wrap" style="overflow-x:auto">
-          <table style="width:100%;border-collapse:collapse;font-size:.81rem">
-            <thead>
-              <tr style="background:rgba(200,151,78,.07);border-bottom:1px solid rgba(255,255,255,.06)">
-                <th style="padding:.7rem 1rem;text-align:left;font-size:.65rem;letter-spacing:.08em;text-transform:uppercase;color:#888;font-weight:600">Email</th>
-                <th style="padding:.7rem 1rem;text-align:left;font-size:.65rem;letter-spacing:.08em;text-transform:uppercase;color:#888;font-weight:600">Trip</th>
-                <th style="padding:.7rem 1rem;text-align:left;font-size:.65rem;letter-spacing:.08em;text-transform:uppercase;color:#888;font-weight:600">Package</th>
-                <th style="padding:.7rem 1rem;text-align:left;font-size:.65rem;letter-spacing:.08em;text-transform:uppercase;color:#888;font-weight:600">Travelers</th>
-                <th style="padding:.7rem 1rem;text-align:right;font-size:.65rem;letter-spacing:.08em;text-transform:uppercase;color:#888;font-weight:600">Deposit</th>
-                <th style="padding:.7rem 1rem;text-align:left;font-size:.65rem;letter-spacing:.08em;text-transform:uppercase;color:#888;font-weight:600">Status</th>
-                <th style="padding:.7rem 1rem;text-align:left;font-size:.65rem;letter-spacing:.08em;text-transform:uppercase;color:#888;font-weight:600">Date</th>
-              </tr>
-            </thead>
-            <tbody id="bookings-tbody">
-              <tr><td colspan="7" class="empty-state" style="padding:2rem;border:none;display:table-cell;text-align:center">Loading…</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-    <!-- BANNERS -->
-    <div class="panel" id="panel-banners">
-      <div class="panel-title">Sponsor Banners</div>
-      <p class="panel-sub">Upload and manage banners shown in the site header bar.</p>
-      <div class="card">
-        <div class="card-heading">Upload New Banner</div>
-        <form method="POST" action="/admin/upload" enctype="multipart/form-data">
-          <div class="form-row">
-            <div class="form-group"><label>Banner Image</label>
-              <label class="file-label" id="fileLabel" for="bannerFile">
-                <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
-                <span id="fileLabelText">Choose image…</span>
-              </label>
-              <input type="file" id="bannerFile" name="banner" accept="image/*" required>
-            </div>
-            <div class="form-group"><label>Click-through URL (optional)</label><input type="url" name="url" placeholder="https://sponsor.com"></div>
-            <div><label style="opacity:0">x</label><button type="submit" class="btn-upload">Upload</button></div>
-          </div>
-          <p class="hint">Max 5MB · JPG PNG GIF WebP</p>
-        </form>
-      </div>
-      <div class="section-bar"><span class="section-label">All Banners</span><span class="count-badge" id="banner-count">0 active</span></div>
-      <div class="banner-grid" id="bannerGrid"><div class="empty-state">No banners yet.</div></div>
-    </div>
-
-  </main>
-</div>
-
-<!-- Edit Modal -->
-<div class="modal-overlay" id="editModal">
-  <div class="modal">
-    <div class="modal-title" id="modal-title">Edit</div>
-    <div id="modal-body"></div>
-    <div class="modal-actions">
-      <button class="btn-cancel" data-action="closeModal">Cancel</button>
-      <button class="btn-save" data-action="saveModal">Save Changes</button>
-    </div>
-  </div>
-</div>
-
+:root{--bg:#0f0a18;--card:#1a1226;--line:#ffffff1f;--dim:#b9aec7;--pink:#ff62cc;--ok:#7fe3ae;--warn:#ffc766;--bad:#ff9aa9}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:#fff;font:16px/1.45 Arial,Helvetica,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.top{display:flex;align-items:center;gap:14px;padding:12px 20px;border-bottom:1px solid var(--line);max-width:1240px;margin:auto}
+.top img{height:50px}.top strong{font-size:18px}.top span{color:var(--dim);font-size:14px;margin-left:auto}
+.link{background:none;border:0;padding:8px 0;color:#ff9bdf;text-decoration:underline;text-underline-offset:3px}
+.test{background:var(--warn);color:#2b1a00;text-align:center;font-weight:bold;padding:7px}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav div{display:flex;gap:4px;overflow-x:auto;max-width:1240px;margin:auto;padding:0 14px;scrollbar-width:none}
+nav button{flex:none;background:none;border:0;border-bottom:3px solid transparent;padding:14px 12px;font-weight:bold;color:var(--dim)}
+nav button[aria-current=page]{color:#fff;border-color:var(--pink)}
+nav i{font-style:normal;background:var(--pink);color:#1a0620;border-radius:20px;font-size:12px;padding:1px 7px;margin-left:6px}
+main{max-width:1240px;margin:auto;padding:22px 20px 80px}
+h1{font-size:27px;letter-spacing:-.03em;margin:0}h2{font-size:19px;margin:28px 0 10px}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-bottom:18px}.bar h1{margin-right:auto}
+.btn{min-height:44px;padding:9px 16px;border-radius:9px;border:1px solid #ffffff3d;background:#ffffff0d;font-weight:bold;color:#fff}
+.btn:hover{background:#ffffff1c}.btn.main{background:var(--pink);border-color:var(--pink);color:#1a0620}.btn.bad{border-color:var(--bad);color:var(--bad)}.btn.sm{min-height:36px;padding:5px 12px;font-size:14px}
+.btn:disabled{opacity:.5;cursor:default}
+input,select,textarea{min-height:44px;padding:8px 11px;border-radius:8px;border:1px solid #6d5f7d;background:#0d0817;color-scheme:dark;max-width:100%}
+.alert{border:1px solid var(--warn);border-radius:12px;padding:14px 16px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:#ffc7660f}.alert p{margin:0;flex:1 1 260px}.alert.red{border-color:var(--bad);background:#ff9aa90f}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}.card h3{margin:0 0 10px;font-size:18px}
+.night{display:grid;grid-template-columns:36px 1fr auto;gap:10px;align-items:center;padding:7px 0;font-variant-numeric:tabular-nums}
+.meter{height:8px;border-radius:8px;background:#ffffff1a;overflow:hidden}.meter b{display:block;height:100%;background:var(--pink)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.dim{color:var(--dim)}.small{font-size:14px}.r{text-align:right}
+.pill{display:inline-block;border-radius:20px;padding:2px 10px;font-size:13px;font-weight:bold;background:#ffffff1a;white-space:nowrap}.pill.ok{color:var(--ok)}.pill.warn{color:var(--warn)}.pill.bad{color:var(--bad)}
+.stats{display:flex;flex-wrap:wrap;gap:12px 40px;margin-bottom:20px}.stats div{color:var(--dim);font-size:14px}.stats b{display:block;color:#fff;font-size:27px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{padding:11px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:13px;color:var(--dim);white-space:nowrap}tr:last-child td{border-bottom:0}
+tr.go{cursor:pointer}tr.go:hover{background:#ffffff0a}td .link{padding:0;text-align:left;font-weight:bold}
+.empty{padding:34px 16px;text-align:center;color:var(--dim);border:1px dashed #ffffff33;border-radius:12px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}.cal>b{text-align:center;color:var(--dim);font-size:13px}
+.day{min-height:78px;border-radius:9px;border:1px solid var(--line);background:none;text-align:left;padding:7px;font-size:13px;display:flex;flex-direction:column;gap:2px;color:var(--dim)}
+.day.wk{background:var(--card);color:#fff}.day b{font-size:15px}.day.soldout{border-color:var(--bad)}.day.shut{background:repeating-linear-gradient(45deg,#ffffff0a 0 6px,transparent 6px 12px)}.day.past{opacity:.45}.day.today{border-color:#fff}
+dialog{width:min(640px,calc(100vw - 20px));max-height:calc(100dvh - 20px);border:1px solid #ffffff33;border-radius:16px;background:var(--card);color:#fff;padding:22px;overflow-y:auto}dialog::backdrop{background:#07040dcc}
+dialog h2{margin:0 44px 14px 0;font-size:23px}.x{position:absolute;right:16px;top:16px;width:42px;height:42px;border-radius:50%;border:1px solid #ffffff3d;background:none;font-size:20px}
+form.f{display:grid;grid-template-columns:1fr 1fr;gap:14px}form.f>*{min-width:0}.full{grid-column:1/-1}
+label{font-weight:bold;font-size:14px}label input:not([type=checkbox]),label select,label textarea{display:block;width:100%;margin-top:5px;font-weight:normal;font-size:16px}
+label.c{display:flex;gap:10px;align-items:center;font-weight:normal;font-size:16px}label.c input{width:21px;min-height:21px;height:21px;accent-color:var(--pink);flex:none}
+.err{color:var(--bad);font-weight:bold;margin:0}.hist{list-style:none;padding:0;margin:0;font-size:14px}.hist li{padding:7px 0;border-top:1px solid var(--line)}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#fff;color:#190b24;font-weight:bold;border-radius:10px;padding:12px 18px;z-index:20;max-width:calc(100vw - 30px)}
+@media(max-width:640px){main{padding:18px 12px 80px}.top{padding:10px 12px}.top span{display:none}.top form{margin-left:auto}.day{min-height:60px;padding:5px;font-size:11px}.day em{display:none}.cal{gap:3px}.wide{grid-column:1/-1}.hide-s{display:none}th,td{padding:10px 9px}}
+@media print{body{background:#fff;color:#000}.top,nav,.noprint,.test{display:none!important}main{padding:0;max-width:none}.scroll{border:0;overflow:visible}th,td{border-color:#999;color:#000!important}.dim,.pill{color:#333!important;background:none}.link{color:#000;text-decoration:none}.po{display:table-cell!important}}
+.po{display:none}
+</style></head><body>
+<div class="test" id="test" hidden>TEST MODE: no real cards are charged</div>
+<header class="top"><img src="/logo-sm.webp" alt=""><strong>Northbound admin</strong><span id="who"></span><form method="post" action="/admin/logout"><button class="link">Sign out</button></form></header>
+<nav aria-label="Admin"><div id="tabs"></div></nav><main id="main" tabindex="-1"><p class="dim">Loading…</p></main>
+<dialog id="dlg" aria-labelledby="dlg-t"></dialog><div id="toast" role="status" hidden></div>
 <script>
-// Tab nav
-document.querySelectorAll('.nav-item').forEach(function(a){
-  a.addEventListener('click',function(e){
-    e.preventDefault();
-    var p=this.dataset.panel;
-    document.querySelectorAll('.nav-item').forEach(function(n){n.classList.remove('active');});
-    document.querySelectorAll('.panel').forEach(function(x){x.classList.remove('active');});
-    this.classList.add('active');
-    document.getElementById('panel-'+p).classList.add('active');
-    if(p==='banners') loadBanners();
-    if(p==='bookings') loadBookings();
-  });
-});
-
-// Helpers
-function v(id){var e=document.getElementById(id);return e?e.value:'';}
-function clr(ids){ids.forEach(function(id){var e=document.getElementById(id);if(e)e.value='';});}
-function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
-function fld(lbl,id,type,val){
-  var ctrl=type==='textarea'?'<textarea id="'+id+'" rows="3">'+esc(val)+'</textarea>':'<input type="'+type+'" id="'+id+'" value="'+esc(val)+'">';
-  return '<div class="fg" style="margin-top:.7rem"><label>'+lbl+'</label>'+ctrl+'</div>';
-}
-function selFld(lbl,id,opts,cur){
-  var os=opts.map(function(o){return '<option value="'+o.v+'"'+(o.v===cur?' selected':'')+'>'+o.l+'</option>';}).join('');
-  return '<div class="fg" style="margin-top:.7rem"><label>'+lbl+'</label><select id="'+id+'">'+os+'</select></div>';
-}
-function handleAuthError(r){
-  if(r.status===401||r.redirected){alert('Session expired \u2014 logging you back in.');window.location.href='/admin/login';throw new Error('auth');}
-  return r;
-}
-function api(url){return fetch(url).then(handleAuthError).then(function(r){return r.json();});}
-function post(url,data){
-  return fetch(url,{
-    method:'POST',
-    headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:new URLSearchParams(data).toString()
-  }).then(handleAuthError).then(function(r){return r.json();});
-}
-
-// Modal
-var _save=null;
-function openModal(title,html,fn){
-  var m=document.getElementById('editModal');
-  document.getElementById('modal-title').textContent=title;
-  document.getElementById('modal-body').innerHTML=html;
-  _save=fn;
-  m.classList.add('open');
-  m.style.display='flex';
-  m._openedAt=Date.now();
-}
-function closeModal(){var m=document.getElementById('editModal');m.classList.remove('open');m.style.display='none';m._openedAt=0;}
-function saveModal(){if(_save)_save();}
-document.getElementById('editModal').addEventListener('click',function(e){if(e.target===this){e.stopPropagation();}});
-
-// Generic toggle/delete
-function toggleItem(sec,id){
-  post('/admin/'+sec+'/toggle/'+id,{}).then(function(){reload(sec);});
-}
-function deleteItem(sec,id){
-  if(!confirm('Delete this item?'))return;
-  post('/admin/'+sec+'/delete/'+id,{}).then(function(){reload(sec);});
-}
-function reload(sec){
-  if(sec==='weekends')loadWeekends();
-  else if(sec==='packages')loadPackages();
-  else if(sec==='cities')loadCities();
-  else if(sec==='clubs')loadClubs();
-}
-
-// ── WEEKENDS ──────────────────────────────────────────────────
-var BADGES={hot:'Selling Fast',new:'New',ltd:'Limited',vip:'VIP Only'};
-function loadWeekends(){
-  api('/admin/api/weekends').then(function(items){
-    document.getElementById('wk-count').textContent=items.length;
-    var el=document.getElementById('weekends-list');
-    if(!items.length){el.innerHTML='<div class="empty-state">No trips yet.</div>';return;}
-    el.innerHTML=items.map(function(t){
-      return '<div class="item-row'+(t.active?'':' inactive')+'">' +
-        '<div class="item-main"><div class="item-title">'+t.name+'</div>' +
-        '<div class="item-meta"><span class="item-tag">'+t.dateRange+'</span><span class="item-tag">'+t.city+'</span>' +
-        '<span class="item-tag">$'+t.price+'/pp</span><span class="item-tag">'+t.spotsLeft+' spots</span>' +
-        (t.badge?'<span class="item-tag" style="color:#C8974E">'+(BADGES[t.badge]||t.badge)+'</span>':'')+'</div></div>' +
-        '<div class="item-actions">' +
-        '<button class="btn-sm-edit" data-action="edit" data-section="weekends" data-id="'+t.id+'">Edit</button>' +
-        '<button class="btn-sm-toggle'+(t.active?'':' off')+'" data-action="toggle" data-section="weekends" data-id="'+t.id+'">'+(t.active?'Live':'Hidden')+'</button>' +
-        '<button class="btn-sm-del" data-action="delete" data-section="weekends" data-id="'+t.id+'">✕</button>' +
-        '</div></div>';
-    }).join('');
-  });
-}
-function addWeekend(){
-  var name=v('wk-name'),date=v('wk-date'),city=v('wk-city');
-  var errEl=document.getElementById('wk-add-err');
-  if(!name||!date||!city){errEl.textContent='Name, date and city are required.';errEl.style.display='block';return;}
-  errEl.style.display='none';
-  post('/admin/weekends/add',{name,dateRange:date,city,nights:v('wk-nights'),clubsLabel:v('wk-clubs'),spotsLeft:v('wk-spots'),price:v('wk-price'),badge:v('wk-badge'),active:'true'})
-    .then(function(){clr(['wk-name','wk-date','wk-city','wk-nights','wk-clubs','wk-spots','wk-price']);loadWeekends();});
-}
-function editWeekend(id){
-  api('/admin/api/weekends').then(function(items){
-    var t=items.find(function(x){return x.id===id;});if(!t)return;
-    var badgeOpts=[{v:'',l:'None'},{v:'hot',l:'Selling Fast'},{v:'new',l:'New'},{v:'ltd',l:'Limited'},{v:'vip',l:'VIP Only'}];
-    var imgSection=
-      '<div class="fg" style="margin-top:.9rem;grid-column:1/-1"><label>Card Image</label>'+
-      (t.image?
-        '<div style="display:flex;align-items:center;gap:.75rem;margin-bottom:.5rem">'+
-        '<img src="'+esc(t.image)+'" style="height:64px;width:96px;object-fit:cover;border-radius:6px;border:1px solid rgba(255,255,255,.08)">'+
-        '<button type="button" onclick="removeWeekendImage(\''+id+'\')" style="font-size:.72rem;padding:.3rem .65rem;border-radius:6px;border:1px solid rgba(182,30,26,.3);background:transparent;color:#c06060;cursor:pointer">Remove</button>'+
-        '</div>':'')+
-      '<input type="file" id="ew-img-file" accept="image/*" style="background:#0d0d14;border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:.5rem .8rem;color:#aaa;width:100%;font-size:.82rem;cursor:pointer">'+
-      '<div style="font-size:.68rem;color:#555;margin-top:.3rem">JPG/PNG/WebP · max 5MB · 16:9 recommended</div></div>';
-    openModal('Edit Trip',
-      fld('Trip Name','ew-name','text',t.name)+
-      fld('Date Range','ew-date','text',t.dateRange)+
-      fld('City','ew-city','text',t.city)+
-      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:.7rem">'+
-      fld('Nights','ew-nights','number',t.nights)+
-      fld('Clubs Label','ew-clubs','text',t.clubsLabel)+
-      fld('Spots Left','ew-spots','number',t.spotsLeft)+
-      fld('Price ($)','ew-price','number',t.price)+'</div>'+
-      selFld('Badge','ew-badge',badgeOpts,t.badge||'')+
-      imgSection,
-      async function(){
-        var imgFile=document.getElementById('ew-img-file');
-        if(imgFile&&imgFile.files.length){
-          var fd=new FormData();fd.append('image',imgFile.files[0]);
-          await fetch('/admin/weekends/upload-image/'+id,{method:'POST',body:fd});
-        }
-        post('/admin/weekends/update/'+id,{name:v('ew-name'),dateRange:v('ew-date'),city:v('ew-city'),nights:v('ew-nights'),clubsLabel:v('ew-clubs'),spotsLeft:v('ew-spots'),price:v('ew-price'),badge:v('ew-badge'),active:String(t.active)})
-          .then(function(){closeModal();loadWeekends();});
-      });
-  });
-}
-function removeWeekendImage(id){
-  fetch('/admin/weekends/remove-image/'+id,{method:'POST'}).then(function(){loadWeekends();closeModal();});
-}
-
-// ── PACKAGES ──────────────────────────────────────────────────
-function loadPackages(){
-  api('/admin/api/packages').then(function(items){
-    document.getElementById('pkg-count').textContent=items.length;
-    var el=document.getElementById('packages-list');
-    if(!items.length){el.innerHTML='<div class="empty-state">No packages yet.</div>';return;}
-    el.innerHTML=items.map(function(p){
-      var inc=(p.features||[]).filter(function(f){return f.included;}).length;
-      return '<div class="item-row'+(p.active?'':' inactive')+'">' +
-        '<div class="item-main"><div class="item-title">'+p.name+(p.featured?' <span style="font-size:.68rem;color:#C8974E">(featured)</span>':'')+'</div>' +
-        '<div class="item-meta"><span class="item-tag">$'+p.price+'/pp</span><span class="item-tag">'+inc+' included</span></div></div>' +
-        '<div class="item-actions">' +
-        '<button class="btn-sm-edit" data-action="edit" data-section="packages" data-id="'+p.id+'">Edit</button>' +
-        '<button class="btn-sm-toggle'+(p.active?'':' off')+'" data-action="toggle" data-section="packages" data-id="'+p.id+'">'+(p.active?'Live':'Hidden')+'</button>' +
-        '<button class="btn-sm-del" data-action="delete" data-section="packages" data-id="'+p.id+'">✕</button>' +
-        '</div></div>';
-    }).join('');
-  });
-}
-function addPackage(){
-  var name=v('pkg-name'),price=v('pkg-price');
-  var errEl=document.getElementById('pkg-add-err');
-  if(!name||!price){errEl.textContent='Name and price are required.';errEl.style.display='block';return;}
-  errEl.style.display='none';
-  post('/admin/packages/add',{name,price,featured:v('pkg-featured'),featuresRaw:v('pkg-features'),active:'true'})
-    .then(function(){clr(['pkg-name','pkg-price','pkg-features']);loadPackages();});
-}
-function editPackage(id){
-  var btn=document.querySelector('.btn-sm-edit[data-id="'+id+'"][data-section="packages"]');
-  if(btn){btn.disabled=true;btn.textContent='Loading…';}
-  api('/admin/api/packages').then(function(items){
-    if(btn){btn.disabled=false;btn.textContent='Edit';}
-    var p=items.find(function(x){return x.id===id;});if(!p)return;
-    var raw=(p.features||[]).map(function(f){return (f.included?'':'- ')+f.text;}).join('\n');
-    openModal('Edit Package',
-      fld('Name','ep-name','text',p.name)+
-      fld('Price ($)','ep-price','number',p.price)+
-      selFld('Featured','ep-feat',[{v:'false',l:'No'},{v:'true',l:'Yes — highlight this card'}],String(p.featured))+
-      '<div class="fg" style="margin-top:.7rem"><label>Features (prefix "-" for excluded)</label><textarea id="ep-features" rows="7">'+esc(raw)+'</textarea></div>',
-      function(){
-        post('/admin/packages/update/'+id,{name:v('ep-name'),price:v('ep-price'),featured:v('ep-feat'),featuresRaw:v('ep-features'),active:String(p.active)})
-          .then(function(){closeModal();loadPackages();});
-      });
-  }).catch(function(){if(btn){btn.disabled=false;btn.textContent='Edit';}});
-}
-
-// ── CITIES ────────────────────────────────────────────────────
-function loadCities(){
-  api('/admin/api/cities').then(function(items){
-    document.getElementById('cty-count').textContent=items.length;
-    var el=document.getElementById('cities-list');
-    if(!items.length){el.innerHTML='<div class="empty-state">No cities yet.</div>';return;}
-    el.innerHTML=items.map(function(c){
-      return '<div class="item-row'+(c.active?'':' inactive')+'">' +
-        '<div class="item-main"><div class="item-title">'+c.city+'</div>' +
-        '<div class="item-meta"><span class="item-tag">'+c.distance+'</span><span class="item-tag">'+c.frequency+'</span></div></div>' +
-        '<div class="item-actions">' +
-        '<button class="btn-sm-edit" data-action="edit" data-section="cities" data-id="'+c.id+'">Edit</button>' +
-        '<button class="btn-sm-toggle'+(c.active?'':' off')+'" data-action="toggle" data-section="cities" data-id="'+c.id+'">'+(c.active?'Live':'Hidden')+'</button>' +
-        '<button class="btn-sm-del" data-action="delete" data-section="cities" data-id="'+c.id+'">✕</button>' +
-        '</div></div>';
-    }).join('');
-  });
-}
-function addCity(){
-  var city=v('cty-city');var errEl=document.getElementById('cty-add-err');
-  if(!city){errEl.textContent='City name is required.';errEl.style.display='block';return;}
-  errEl.style.display='none';
-  post('/admin/cities/add',{city,distance:v('cty-dist'),frequency:v('cty-freq'),active:'true'})
-    .then(function(){clr(['cty-city','cty-dist','cty-freq']);loadCities();});
-}
-function editCity(id){
-  api('/admin/api/cities').then(function(items){
-    var c=items.find(function(x){return x.id===id;});if(!c)return;
-    openModal('Edit City',fld('City & State','ec-city','text',c.city)+fld('Distance','ec-dist','text',c.distance)+fld('Frequency','ec-freq','text',c.frequency),
-      function(){post('/admin/cities/update/'+id,{city:v('ec-city'),distance:v('ec-dist'),frequency:v('ec-freq'),active:String(c.active)}).then(function(){closeModal();loadCities();});});
-  });
-}
-
-// ── CLUBS ─────────────────────────────────────────────────────
-function loadClubs(){
-  api('/admin/api/clubs').then(function(items){
-    document.getElementById('cl-count').textContent=items.length;
-    var el=document.getElementById('clubs-list');
-    if(!items.length){el.innerHTML='<div class="empty-state">No venues yet.</div>';return;}
-    el.innerHTML=items.map(function(c){
-      return '<div class="item-row'+(c.active?'':' inactive')+'">' +
-        '<div class="item-main"><div class="item-title">'+(c.emoji||'')+' '+c.name+'</div>' +
-        '<div class="item-meta"><span class="item-tag">'+c.type+'</span>'+
-        (c.perks||[]).map(function(p){return '<span class="item-tag">'+p+'</span>';}).join('')+'</div></div>' +
-        '<div class="item-actions">' +
-        '<button class="btn-sm-edit" data-action="edit" data-section="clubs" data-id="'+c.id+'">Edit</button>' +
-        '<button class="btn-sm-toggle'+(c.active?'':' off')+'" data-action="toggle" data-section="clubs" data-id="'+c.id+'">'+(c.active?'Live':'Hidden')+'</button>' +
-        '<button class="btn-sm-del" data-action="delete" data-section="clubs" data-id="'+c.id+'">✕</button>' +
-        '</div></div>';
-    }).join('');
-  });
-}
-function addClub(){
-  var name=v('cl-name');var errEl=document.getElementById('cl-add-err');
-  if(!name){errEl.textContent='Venue name is required.';errEl.style.display='block';return;}
-  errEl.style.display='none';
-  post('/admin/clubs/add',{name,type:v('cl-type'),emoji:v('cl-emoji'),description:v('cl-desc'),perksRaw:v('cl-perks'),active:'true'})
-    .then(function(){clr(['cl-name','cl-type','cl-emoji','cl-desc','cl-perks']);loadClubs();});
-}
-function editClub(id){
-  api('/admin/api/clubs').then(function(items){
-    var c=items.find(function(x){return x.id===id;});if(!c)return;
-    openModal('Edit Venue',
-      fld('Name','ecl-name','text',c.name)+fld('Type','ecl-type','text',c.type)+fld('Emoji','ecl-emoji','text',c.emoji||'')+
-      '<div class="fg" style="margin-top:.7rem"><label>Description</label><textarea id="ecl-desc" rows="2">'+esc(c.description)+'</textarea></div>'+
-      fld('Perks (comma-separated)','ecl-perks','text',(c.perks||[]).join(', ')),
-      function(){post('/admin/clubs/update/'+id,{name:v('ecl-name'),type:v('ecl-type'),emoji:v('ecl-emoji'),description:v('ecl-desc'),perksRaw:v('ecl-perks'),active:String(c.active)}).then(function(){closeModal();loadClubs();});});
-  });
-}
-
-// ── ITINERARY ─────────────────────────────────────────────────
-function loadItinerary(){
-  api('/admin/api/itinerary').then(function(days){
-    var el=document.getElementById('itinerary-admin');
-    if(!days.length){el.innerHTML='<div class="empty-state">No days yet — add one above.</div>';return;}
-    el.innerHTML=days.map(function(d){
-      var rows=(d.items||[]).map(function(i){
-        return '<div class="tl-row">' +
-          '<div class="tl-time">'+i.time+'</div>' +
-          '<div class="tl-info"><div class="tl-name">'+i.title+'</div><div class="tl-desc">'+i.description+'</div></div>' +
-          '<div class="tl-acts">' +
-          '<button class="btn-sm-edit" data-action="editItinItem" data-day="'+d.id+'" data-id="'+i.id+'">Edit</button>' +
-          '<button class="btn-sm-del" data-action="delItinItem" data-day="'+d.id+'" data-id="'+i.id+'">✕</button>' +
-          '</div></div>';
-      }).join('')||'<div style="font-size:.76rem;color:#555;padding:.4rem 0">No items yet.</div>';
-      return '<div class="day-block">' +
-        '<div class="day-header"><span class="day-lbl">'+d.day+'</span>' +
-        '<div style="display:flex;gap:.45rem">' +
-        '<button class="btn-sm-edit" data-action="renameDay" data-id="'+d.id+'" data-day="'+d.day+'">Rename</button>' +
-        '<button class="btn-sm-del" data-action="delDay" data-id="'+d.id+'">Delete Day</button>' +
-        '</div></div>' +
-        '<div class="day-items">'+rows+'</div>' +
-        '<div class="day-add"><div class="day-add-lbl">Add Timeline Item</div>' +
-        '<div class="day-add-row">' +
-        '<input type="text" id="it-time-'+d.id+'" placeholder="9:30 PM">' +
-        '<input type="text" id="it-title-'+d.id+'" placeholder="Item title">' +
-        '</div>' +
-        '<textarea id="it-desc-'+d.id+'" rows="2" placeholder="Description..." style="margin-top:.45rem;width:100%"></textarea>' +
-        '<button class="btn-add-item" style="margin-top:.45rem" data-action="addItinItem" data-id="'+d.id+'">+ Add Item</button>' +
-        '<div id="itin-err-'+d.id+'" style="display:none;color:#e05252;font-size:.82rem;margin-top:.3rem;"></div>' +
-        '</div></div>';
-    }).join('');
-  });
-}
-function addDay(){
-  var day=v('itin-day');var errEl=document.getElementById('itin-add-err');
-  if(!day){errEl.textContent='Day label is required.';errEl.style.display='block';return;}
-  errEl.style.display='none';
-  post('/admin/itinerary/day/add',{day}).then(function(){document.getElementById('itin-day').value='';loadItinerary();});
-}
-function delDay(id){if(!confirm('Delete this day and all its items?'))return;post('/admin/itinerary/day/delete/'+id,{}).then(loadItinerary);}
-function renameDay(id,cur){
-  openModal('Rename Day',fld('Day Label','rd-lbl','text',cur),
-    function(){post('/admin/itinerary/day/rename/'+id,{day:v('rd-lbl')}).then(function(){closeModal();loadItinerary();});});
-}
-function addItinItem(dayId){
-  var time=v('it-time-'+dayId),title=v('it-title-'+dayId);
-  var errEl=document.getElementById('itin-err-'+dayId);
-  if(!time||!title){if(errEl){errEl.textContent='Time and title are required.';errEl.style.display='block';}return;}
-  if(errEl)errEl.style.display='none';
-  post('/admin/itinerary/item/add/'+dayId,{time,title,description:v('it-desc-'+dayId)}).then(loadItinerary);
-}
-function editItinItem(dayId,itemId){
-  api('/admin/api/itinerary').then(function(days){
-    var day=days.find(function(d){return d.id===dayId;});
-    var item=day&&day.items.find(function(i){return i.id===itemId;});
-    if(!item)return;
-    openModal('Edit Item',fld('Time','ei-time','text',item.time)+fld('Title','ei-title','text',item.title)+
-      '<div class="fg" style="margin-top:.7rem"><label>Description</label><textarea id="ei-desc" rows="3">'+esc(item.description)+'</textarea></div>',
-      function(){post('/admin/itinerary/item/update/'+dayId+'/'+itemId,{time:v('ei-time'),title:v('ei-title'),description:v('ei-desc')}).then(function(){closeModal();loadItinerary();});});
-  });
-}
-function delItinItem(dayId,itemId){
-  if(!confirm('Delete this item?'))return;
-  post('/admin/itinerary/item/delete/'+dayId+'/'+itemId,{}).then(loadItinerary);
-}
-
-// ── BANNERS ───────────────────────────────────────────────────
-function loadBanners(){
-  api('/admin/api/banners').then(function(banners){
-    var active=banners.filter(function(b){return b.active;}).length;
-    document.getElementById('banner-count').textContent=active+' active';
-    var grid=document.getElementById('bannerGrid');
-    if(!banners.length){grid.innerHTML='<div class="empty-state">No banners yet.</div>';return;}
-    grid.innerHTML=banners.map(function(b){
-      return '<div class="banner-card'+(b.active?'':' inactive')+'">' +
-        '<div class="banner-img-wrap"><img src="/banners/'+b.filename+'" alt="">' +
-        '<span class="banner-status '+(b.active?'active':'inactive')+'">'+(b.active?'Active':'Paused')+'</span></div>' +
-        '<div class="banner-body"><div class="banner-url">'+(b.url?'<a href="'+b.url+'" target="_blank">'+b.url+'</a>':'<span style="color:#333">No URL</span>')+'</div>' +
-        '<div class="banner-actions">' +
-        '<button class="btn-toggle'+(b.active?' active':'')+'" data-action="toggleBanner" data-id="'+b.id+'">'+(b.active?'⏸ Pause':'▶ Activate')+'</button>' +
-        '<button class="btn-delete" data-action="deleteBanner" data-id="'+b.id+'">Delete</button>' +
-        '</div></div></div>';
-    }).join('');
-  });
-}
-function toggleBanner(id){post('/admin/toggle/'+id,{}).then(loadBanners);}
-function deleteBanner(id){if(!confirm('Delete banner?'))return;post('/admin/delete/'+id,{}).then(loadBanners);}
-document.getElementById('bannerFile').addEventListener('change',function(){
-  var lbl=document.getElementById('fileLabel'),txt=document.getElementById('fileLabelText');
-  txt.textContent=this.files[0]?this.files[0].name:'Choose image…';
-  lbl.classList.toggle('has-file',!!this.files[0]);
-});
-
-// ── BOOKINGS ──────────────────────────────────────────────────
-function loadBookings(){
-  api('/admin/api/bookings').then(function(items){
-    document.getElementById('bk-count').textContent=items.length+' booking'+(items.length===1?'':'s');
-    var tbody=document.getElementById('bookings-tbody');
-    if(!items.length){
-      tbody.innerHTML='<tr><td colspan="7" style="padding:2rem;text-align:center;color:#444;font-size:.84rem">No bookings yet.</td></tr>';
-      return;
-    }
-    tbody.innerHTML=items.map(function(b){
-      var amt=b.amountPaid?'$'+(b.amountPaid/100).toFixed(2)+' '+b.currency.toUpperCase():'—';
-      var date=b.paidAt?new Date(b.paidAt).toLocaleDateString('en-CA',{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—';
-      var m=b.metadata||{};
-      var statusColor=b.status==='paid'?'#50d080':'#aaa';
-      return '<tr style="border-bottom:1px solid rgba(255,255,255,.04)">' +
-        '<td style="padding:.7rem 1rem;color:#e8e0d0">'+esc(b.email||'—')+'</td>' +
-        '<td style="padding:.7rem 1rem;color:#ccc">'+esc(m.weekend||'—')+'</td>' +
-        '<td style="padding:.7rem 1rem;color:#ccc">'+esc(m.package||'—')+'</td>' +
-        '<td style="padding:.7rem 1rem;color:#888;text-align:center">'+esc(m.travelers||'—')+'</td>' +
-        '<td style="padding:.7rem 1rem;color:#C8974E;text-align:right;font-weight:600">'+esc(amt)+'</td>' +
-        '<td style="padding:.7rem 1rem"><span style="color:'+statusColor+';font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em">'+esc(b.status||'—')+'</span></td>' +
-        '<td style="padding:.7rem 1rem;color:#666;font-size:.76rem">'+esc(date)+'</td>' +
-        '</tr>';
-    }).join('');
-  }).catch(function(){
-    document.getElementById('bookings-tbody').innerHTML='<tr><td colspan="7" style="padding:2rem;text-align:center;color:#c06060;font-size:.84rem">Failed to load bookings.</td></tr>';
-  });
-}
-
-
-// -- Event delegation -- replaces ALL inline onclick on dynamic buttons --
-document.addEventListener('click',function(e){
-  var btn=e.target.closest('[data-action]');
-  if(!btn)return;
-  var action=btn.dataset.action, id=btn.dataset.id, sec=btn.dataset.section, day=btn.dataset.day;
-  switch(action){
-    case 'edit':
-      if(sec==='packages')editPackage(id);
-      else if(sec==='weekends')editWeekend(id);
-      else if(sec==='cities')editCity(id);
-      else if(sec==='clubs')editClub(id);
-      break;
-    case 'toggle': toggleItem(sec,id); break;
-    case 'delete': deleteItem(sec,id); break;
-    case 'editItinItem': editItinItem(day,id); break;
-    case 'delItinItem': delItinItem(day,id); break;
-    case 'renameDay': renameDay(id,btn.dataset.day); break;
-    case 'delDay': delDay(id); break;
-    case 'addItinItem': addItinItem(id); break;
-    case 'toggleBanner': toggleBanner(id); break;
-    case 'deleteBanner': deleteBanner(id); break;
-    case 'addWeekend': addWeekend(); break;
-    case 'addPackage': addPackage(); break;
-    case 'addCity': addCity(); break;
-    case 'addClub': addClub(); break;
-    case 'addDay': addDay(); break;
-    case 'closeModal': closeModal(); break;
-    case 'saveModal': saveModal(); break;
-    case 'removeWeekendImage': removeWeekendImage(id); break;
-  }
-});
-
-// Init
-loadWeekends();loadPackages();loadCities();loadClubs();loadItinerary();
-
-
-// === Nightlife Photo Management ===
-(function(){
-  var dz=document.getElementById('photoDropZone');
-  var fi=document.getElementById('photoFileInput');
-  var st=document.getElementById('photoStatus');
-  var grid=document.getElementById('photoGrid');
-  var cnt=document.getElementById('photoCount');
-  if(!dz)return;
-
-  dz.addEventListener('click',function(){fi.click();});
-  dz.addEventListener('dragover',function(e){e.preventDefault();dz.style.borderColor='#d4a853';});
-  dz.addEventListener('dragleave',function(){dz.style.borderColor='rgba(200,151,78,0.3)';});
-  dz.addEventListener('drop',function(e){e.preventDefault();dz.style.borderColor='rgba(200,151,78,0.3)';handlePhotoFiles(e.dataTransfer.files);});
-  fi.addEventListener('change',function(){handlePhotoFiles(fi.files);fi.value='';});
-
-  function handlePhotoFiles(files){
-    var rem=files.length;
-    st.style.display='block';
-    st.style.background='rgba(212,168,83,0.15)';
-    st.style.color='#d4a853';
-    st.textContent='Uploading '+rem+' photo(s)...';
-    Array.from(files).forEach(function(file){
-      var fd=new FormData();
-      fd.append('photo',file);
-      fd.append('caption','');
-      fd.append('sort_order','0');
-      fetch('/api/admin/nightlife-photos',{method:'POST',body:fd})
-        .then(function(r){return r.json();})
-        .then(function(d){
-          if(d.error){
-            st.style.background='rgba(231,76,60,0.15)';
-            st.style.color='#e74c3c';
-            st.textContent='Error: '+d.error;
-            return;
-          }
-          rem--;
-          if(rem<=0){
-            st.textContent='All photos uploaded!';
-            loadAdminPhotos();
-            setTimeout(function(){st.style.display='none';},3000);
-          }
-        })
-        .catch(function(e){
-          st.style.background='rgba(231,76,60,0.15)';
-          st.style.color='#e74c3c';
-          st.textContent='Upload failed: '+e.message;
-        });
-    });
-  }
-
-  window.loadAdminPhotos=function(){
-    fetch('/api/nightlife-photos')
-      .then(function(r){return r.json();})
-      .then(function(d){
-        if(!d.photos){
-          grid.innerHTML='<p style="color:#555;grid-column:1/-1;text-align:center;padding:20px;">Could not load photos.</p>';
-          cnt.textContent='0';
-          return;
-        }
-        cnt.textContent=d.photos.length;
-        if(d.photos.length===0){
-          grid.innerHTML='<p style="color:#555;grid-column:1/-1;text-align:center;padding:20px;">No photos yet. Upload some above!</p>';
-          return;
-        }
-        var html='';
-        d.photos.forEach(function(p){
-          html+='<div style="background:#111118;border:1px solid rgba(200,151,78,0.1);border-radius:10px;overflow:hidden;" data-photo-id="'+p.id+'">';
-          html+='<img src="/api/nightlife-photos/'+p.id+'/image" style="width:100%;aspect-ratio:16/9;object-fit:cover;display:block;">';
-          html+='<div style="padding:10px;">';
-          html+='<input type="text" class="photo-caption" value="'+(p.caption||'')+'" placeholder="Caption" style="width:100%;background:#0a0a14;border:1px solid #333;color:#fff;padding:6px 8px;border-radius:4px;margin-bottom:6px;font-size:.85rem;">';
-          html+='<div style="display:flex;gap:6px;align-items:center;">';
-          html+='<input type="number" class="photo-sort" value="'+(p.sort_order||0)+'" title="Sort order" style="width:50px;background:#0a0a14;border:1px solid #333;color:#fff;padding:6px;border-radius:4px;font-size:.85rem;">';
-          html+='<button class="photo-delete" style="background:#e74c3c;color:#fff;border:none;padding:6px 12px;border-radius:4px;cursor:pointer;font-size:.8rem;margin-left:auto;">Delete</button>';
-          html+='</div></div></div>';
-        });
-        grid.innerHTML=html;
-      })
-      .catch(function(){
-        grid.innerHTML='<p style="color:#555;grid-column:1/-1;text-align:center;padding:20px;">Failed to load photos.</p>';
-      });
-  };
-
-  grid.addEventListener('click',function(e){
-    if(e.target.classList.contains('photo-delete')){
-      var card=e.target.closest('[data-photo-id]');
-      if(!card)return;
-      var id=card.getAttribute('data-photo-id');
-      if(!confirm('Delete this photo?'))return;
-      fetch('/api/admin/nightlife-photos/'+id,{method:'DELETE'})
-        .then(function(){loadAdminPhotos();});
-    }
-  });
-  grid.addEventListener('change',function(e){
-    if(e.target.classList.contains('photo-caption')||e.target.classList.contains('photo-sort')){
-      var card=e.target.closest('[data-photo-id]');
-      if(!card)return;
-      var id=card.getAttribute('data-photo-id');
-      var cap=card.querySelector('.photo-caption').value;
-      var so=card.querySelector('.photo-sort').value;
-      fetch('/api/admin/nightlife-photos/'+id,{
-        method:'PUT',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({caption:cap,sort_order:parseInt(so)||0})
-      });
-    }
-  });
-
-  loadAdminPhotos();
-})();
-</script>
-</body>
-</html>
+'use strict';
+const $=s=>document.querySelector(s);let S,tab='weekends',calMonth,filter={q:'',show:'upcoming'},guestNight='',payMonth='';
+function h(tag,at,...kids){const e=document.createElement(tag);for(const k in at||{}){const v=at[k];if(v==null||v===false)continue;if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k==='class')e.className=v;else if(k==='value')e.value=v;else if(k==='checked')e.checked=v;else e.setAttribute(k,v===true?'':v)}for(const c of kids.flat(9))if(c!=null&&c!==false)e.append(c);return e}
+const usd=c=>(c<0?'-':'')+'$'+(Math.abs(c||0)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const D=v=>new Date(v+'T12:00:00Z'),iso=d=>d.toISOString().slice(0,10),add=(v,n)=>{const d=D(v);d.setUTCDate(d.getUTCDate()+n);return iso(d)};
+const fmt=(v,o={weekday:'short',month:'short',day:'numeric'})=>v?D(v).toLocaleDateString('en-US',{timeZone:'UTC',...o}):'No date';
+const when=t=>new Date(t).toLocaleString('en-US',{timeZone:'America/Toronto',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
+const nights=b=>b.checkIn?Array.from({length:b.nights},(_,i)=>add(b.checkIn,i)):[];
+const N=d=>S.nights[d]||{rooms:S.defaultRooms||0,booked:0,held:0,closed:false,note:'',custom:false};
+const left=d=>{const n=N(d);return n.closed?0:n.rooms-n.booked-n.held};
+const over=d=>{const n=S.nights[d];return n&&n.booked>(n.closed?0:n.rooms)};
+const live=()=>S.bookings.filter(b=>b.status!=='cancelled');const owed=b=>b.status==='cancelled'?0:Math.max(0,b.totalCents-b.paidCents);
+const METHODS={stripe:'Card online',cash:'Cash',etransfer:'E-transfer',card:'Card in person',comp:'Complimentary',other:'Other'};
+const pl=(n,w)=>n+' '+w+(n===1?'':'s');
+async function api(url,body){const r=await fetch('/admin/api'+url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});let j={};try{j=await r.json()}catch(e){}if(!r.ok){const e=new Error(j.error||'That didn’t work. Please try again.');e.full=j.full;throw e}return j}
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,4500)}
+async function load(){S=await api('/state');$('#who').textContent='Signed in as '+S.user;$('#test').hidden=!S.testMode;draw()}
+async function act(fn,msg){try{await fn();await load();if(msg)toast(msg);return true}catch(e){toast(e.message);return false}}
+const TABS=[['weekends','Weekends'],['calendar','Calendar'],['bookings','Bookings'],['guests','Guest list'],['payments','Payments'],['reps','Reps']];
+function draw(){const newReps=S.reps.filter(r=>r.status==='new').length;
+ $('#tabs').replaceChildren(...TABS.map(([k,l])=>h('button',{'aria-current':tab===k?'page':null,onclick:()=>{tab=k;draw();scrollTo(0,0)}},l,k==='reps'&&newReps?h('i',{'aria-label':pl(newReps,'new application')},newReps):null)));
+ const cur=$('#tabs [aria-current]');cur.parentNode.scrollLeft=cur.offsetLeft-60;
+ $('#main').replaceChildren(...[].concat(V[tab]()).flat(9).filter(Boolean))}
+function open(title,...kids){const d=$('#dlg');d.replaceChildren(h('button',{class:'x',type:'button','aria-label':'Close',onclick:()=>d.close()},'×'),h('h2',{id:'dlg-t'},title),...kids.flat(9).filter(Boolean));if(!d.open)d.showModal();d.scrollTop=0}
+const field=(label,el,cls)=>h('label',{class:cls},label,el);
+const roomsForm=()=>h('form',{class:'bar',onsubmit:e=>{e.preventDefault();const n=parseInt(e.target.rooms.value);act(()=>api('/rooms',{rooms:n}),'Saved: '+pl(n,'room')+' every night unless you change a date')}},h('label',{class:'c'},'Rooms for sale each night',h('input',{name:'rooms',type:'number',min:0,max:500,required:true,style:'width:100px;height:44px',value:S.defaultRooms==null?'':S.defaultRooms})),h('button',{class:'btn main'},'Save'));
+const V={};
+V.weekends=()=>{const a=[];
+ if(S.defaultRooms==null)a.push(h('div',{class:'alert'},h('p',{},h('b',{},'Booking is closed until you set your rooms.'),h('br'),'How many rooms can you sell each night?'),roomsForm()));
+ const bad=[...new Set(live().flatMap(nights))].filter(d=>d>=S.today&&over(d)).sort();
+ for(const d of bad){const n=N(d);a.push(h('div',{class:'alert red'},h('p',{},h('b',{},fmt(d)+' is overbooked: '),n.closed?pl(n.booked,'room')+' booked on a closed night.':n.booked+' booked, '+pl(n.rooms,'room')+' available.'),h('button',{class:'btn sm',onclick:()=>{guestNight=d;tab='guests';draw()}},'See guests')))}
+ for(const b of live().filter(b=>b.emailError))a.push(h('div',{class:'alert red'},h('p',{},h('b',{},b.name+' didn’t get a confirmation email. '),b.emailError),h('button',{class:'btn sm',onclick:()=>bookingDlg(b)},'Open booking')));
+ for(const b of live().filter(b=>!b.checkIn))a.push(h('div',{class:'alert'},h('p',{},h('b',{},b.name+' has no check-in date. '),'This booking isn’t holding a room.'),h('button',{class:'btn sm',onclick:()=>bookingDlg(b)},'Fix')));
+ const due=live().filter(b=>owed(b)&&b.checkIn>=S.today);if(due.length)a.push(h('div',{class:'alert'},h('p',{},h('b',{},usd(due.reduce((t,b)=>t+owed(b),0))+' still to collect '),'from '+pl(due.length,'upcoming booking')+'.'),h('button',{class:'btn sm',onclick:()=>{tab='payments';payMonth='';draw()}},'See payments')));
+ let f=S.today;while(D(f).getUTCDay()!==5)f=add(f,D(f).getUTCDay()===6?-1:1);
+ const extra=live().filter(b=>b.checkIn>=S.today).map(b=>{let x=b.checkIn;while(D(x).getUTCDay()!==5)x=add(x,-1);return x});
+ const list=[...new Set([...Array.from({length:8},(_,i)=>add(f,7*i)),...extra])].filter(x=>add(x,1)>=S.today).sort();
+ return[h('div',{class:'bar'},h('h1',{},'Weekends'),h('button',{class:'btn main',onclick:()=>newDlg()},'Add booking')),a,
+  h('div',{class:'grid'},list.map(x=>{const two=[x,add(x,1)],shut=two.every(d=>N(d).closed);return h('section',{class:'card'},h('h3',{},fmt(x,{month:'long',day:'numeric'})+' to '+fmt(add(x,2),{month:'long',day:'numeric'})),
+   two.map(d=>{const n=N(d);return h('div',{class:'night'},h('b',{},fmt(d,{weekday:'short'})),h('div',{class:'meter'},h('b',{style:'width:'+Math.min(100,n.rooms?100*(n.booked+n.held)/n.rooms:n.booked?100:0)+'%'})),h('span',{class:'small'},n.closed?h('span',{class:'pill warn'},'Closed'):over(d)?h('span',{class:'pill bad'},'Overbooked'):left(d)<1?h('span',{class:'pill bad'},S.defaultRooms==null&&!n.custom?'Not set':'Sold out'):left(d)+' of '+n.rooms+' left',n.held?h('div',{class:'dim r'},n.held+' in checkout'):null))}),
+   h('div',{class:'acts'},h('button',{class:'btn sm',onclick:()=>{guestNight=x;tab='guests';draw()}},'Guest list'),h('button',{class:'btn sm',onclick:()=>act(async()=>{for(const d of two){const n=N(d);await api('/nights',{dates:[d],rooms:n.custom?n.rooms:null,closed:!shut,note:n.note})}},shut?'Weekend reopened':'Weekend closed to new online bookings')},shut?'Reopen':'Close weekend'),h('button',{class:'btn sm',onclick:()=>newDlg(x)},'Add booking')))}))]};
+V.calendar=()=>{calMonth=calMonth||S.today.slice(0,7)+'-01';const m=D(calMonth),first=m.getUTCDay(),cells=[];
+ for(const d of['Sun','Mon','Tue','Wed','Thu','Fri','Sat'])cells.push(h('b',{},d));for(let i=0;i<first;i++)cells.push(h('span'));
+ for(let d=calMonth;d.slice(0,7)===calMonth.slice(0,7);d=add(d,1)){const n=N(d),wd=D(d).getUTCDay(),wk=wd===5||wd===6;cells.push(h('button',{class:'day'+(wk?' wk':'')+(n.closed?' shut':'')+((wk||n.booked)&&!n.closed&&(n.rooms||n.booked)&&left(d)<1?' soldout':'')+(d<S.today?' past':'')+(d===S.today?' today':''),'aria-label':fmt(d,{weekday:'long',month:'long',day:'numeric'})+', '+(n.closed?'closed, ':'')+n.booked+' of '+n.rooms+' rooms booked',onclick:()=>nightDlg(d)},h('b',{},+d.slice(8)),wk||n.booked||n.closed||n.custom?h('span',{},n.closed?'Closed':n.booked+'/'+n.rooms):null,n.note?h('em',{class:'small'},n.note):null))}
+ const go=k=>{const x=D(calMonth);x.setUTCMonth(x.getUTCMonth()+k);calMonth=iso(x);draw()};
+ return[h('div',{class:'bar'},h('h1',{},fmt(calMonth,{month:'long',year:'numeric'})),h('button',{class:'btn','aria-label':'Previous month',onclick:()=>go(-1)},'‹'),h('button',{class:'btn','aria-label':'Next month',onclick:()=>go(1)},'›')),roomsForm(),h('p',{class:'dim small'},'Numbers show rooms booked out of rooms for sale. Tap a night to change its rooms or close it.'),h('div',{class:'cal'},cells)]};
+function nightDlg(d){const n=N(d),e=h('p',{class:'err full',role:'alert'});
+ open(fmt(d,{weekday:'long',month:'long',day:'numeric',year:'numeric'}),h('p',{class:'dim'},pl(n.booked,'room')+' booked'+(n.held?', '+n.held+' in checkout now':'')+'.'),
+ h('form',{class:'f',onsubmit:async ev=>{ev.preventDefault();const f=ev.target;try{await api('/nights',{dates:[d],rooms:f.rooms.value===''?null:parseInt(f.rooms.value),closed:f.closed.checked,note:f.note.value.trim()});$('#dlg').close();await load();toast('Saved '+fmt(d))}catch(x){e.textContent=x.message}}},
+ field('Rooms for sale this night',h('input',{name:'rooms',type:'number',min:0,max:500,placeholder:'Usual: '+(S.defaultRooms||0),value:n.custom?n.rooms:''})),field('Private note',h('input',{name:'note',maxlength:200,value:n.note})),h('label',{class:'c full'},h('input',{type:'checkbox',name:'closed',checked:n.closed}),'Closed: no new online bookings'),e,h('div',{class:'acts full'},h('button',{class:'btn main'},'Save'),h('button',{type:'button',class:'btn',onclick:()=>{$('#dlg').close();guestNight=d;tab='guests';draw()}},'Guest list'))))}
+const status=b=>b.status==='cancelled'?h('span',{class:'pill bad'},'Cancelled'):owed(b)?h('span',{class:'pill warn'},'Owes '+usd(owed(b))):h('span',{class:'pill ok'},b.method==='comp'?'Comp':'Paid');
+const stay=b=>b.checkIn?fmt(b.checkIn,{weekday:'short',month:'short',day:'numeric',year:'numeric'}):'No date';
+V.bookings=()=>{const box=h('div');const paint=()=>{const q=filter.q.toLowerCase();const L=S.bookings.filter(b=>(filter.show==='all'||(filter.show==='cancelled'?b.status==='cancelled':b.status!=='cancelled'&&(filter.show==='upcoming'?!b.checkIn||add(b.checkIn,b.nights)>=S.today:b.checkIn&&add(b.checkIn,b.nights)<S.today)))&&(!q||[b.name,b.email,b.phone,b.rep,...b.guestNames].join(' ').toLowerCase().includes(q))).sort((a,b)=>filter.show==='upcoming'?a.checkIn.localeCompare(b.checkIn):b.checkIn.localeCompare(a.checkIn));
+ box.replaceChildren(L.length?h('div',{class:'scroll'},h('table',{},h('thead',{},h('tr',{},h('th',{},'Guest'),h('th',{},'Check in'),h('th',{class:'hide-s'},'Stay'),h('th',{class:'r hide-s'},'Total'),h('th',{},'Status'))),h('tbody',{},L.map(b=>h('tr',{class:'go',onclick:()=>bookingDlg(b)},h('td',{},h('button',{class:'link'},b.name),h('div',{class:'dim small'},b.source==='manual'?'Added by hand':'Online',b.rep?' · Rep '+b.rep:'')),h('td',{},stay(b)),h('td',{class:'hide-s'},pl(b.nights,'night')+', '+pl(b.guests,'guest')+(b.rooms>1?', '+pl(b.rooms,'room'):'')),h('td',{class:'r hide-s'},usd(b.totalCents)),h('td',{},status(b))))))):h('p',{class:'empty'},q?'No bookings match that search.':'No bookings here yet.'))};
+ paint();return[h('div',{class:'bar'},h('h1',{},'Bookings'),h('input',{type:'search',placeholder:'Name, email or phone','aria-label':'Search bookings',value:filter.q,oninput:e=>{filter.q=e.target.value;paint()}}),h('select',{'aria-label':'Show',value:filter.show,onchange:e=>{filter.show=e.target.value;paint()}},[['upcoming','Upcoming'],['past','Past'],['cancelled','Cancelled'],['all','All']].map(([v,l])=>h('option',{value:v,selected:filter.show===v},l))),h('button',{class:'btn main',onclick:()=>newDlg()},'Add booking')),box]};
+function bookingForm(b,isNew){const stripe=b.source==='stripe',e=h('p',{class:'err full',role:'alert'});let force=false;const btn=h('button',{class:'btn main'},isNew?'Add booking':'Save changes');
+ const total=h('input',{name:'total',type:'number',min:0,step:'0.01',required:true,value:b.totalCents==null?'':(b.totalCents/100).toFixed(2)}),paid=h('input',{name:'paid',type:'number',min:0,step:'0.01',required:true,disabled:stripe,value:((b.paidCents||0)/100).toFixed(2)});let touched=!isNew;total.addEventListener('input',()=>touched=true);
+ const f=h('form',{class:'f',onsubmit:async ev=>{ev.preventDefault();btn.disabled=true;e.textContent='';const v=n=>f.elements[n]?f.elements[n].value:'';
+  const body={name:v('name'),email:v('email'),phone:v('phone'),checkIn:v('checkIn'),nights:+v('nights'),guests:+v('guests'),rooms:+v('rooms'),totalCents:Math.round(v('total')*100),notes:v('notes'),guestNames:v('guestNames').split('\n'),force};
+  if(!stripe){body.paidCents=Math.round(v('paid')*100);body.method=v('method')}if(isNew){body.rep=v('rep');body.sendEmail=f.elements.sendEmail.checked}
+  try{const r=await api('/bookings'+(isNew?'':'/'+encodeURIComponent(b.id)),body);await load();$('#dlg').close();toast(isNew?(r.emailError?'Booked, but the email failed: '+r.emailError:'Booking added for '+r.name):'Saved')}
+  catch(x){e.textContent=x.message;if(x.full){force=true;btn.textContent='Book it anyway';e.textContent+=' You can still go over the limit if you’ve arranged a room.'}}btn.disabled=false}},
+  field('Lead guest',h('input',{name:'name',required:true,maxlength:120,value:b.name||''}),'wide'),field('Phone',h('input',{name:'phone',type:'tel',maxlength:40,value:b.phone||''}),'wide'),field('Email',h('input',{name:'email',type:'email',maxlength:160,value:b.email||''}),'full'),
+  field('Check in',h('input',{name:'checkIn',type:'date',required:true,value:b.checkIn||''})),field('Nights',h('input',{name:'nights',type:'number',min:1,max:7,required:true,value:b.nights||1})),field('Guests',h('input',{name:'guests',type:'number',min:1,max:200,required:true,value:b.guests||4})),field('Rooms',h('input',{name:'rooms',type:'number',min:1,max:50,required:true,value:b.rooms||1})),
+  field('Total (USD)',total),field(stripe?'Paid through Stripe':'Paid so far (USD)',paid),!stripe&&field('Paid by',h('select',{name:'method'},Object.entries(METHODS).filter(([k])=>k!=='stripe').map(([k,l])=>h('option',{value:k,selected:b.method===k},l)))),isNew&&field('Rep',h('select',{name:'rep'},h('option',{value:''},'None'),S.reps.filter(r=>r.status==='approved').map(r=>h('option',{value:r.code},r.name+' ('+r.code+')')))),
+  field('Other guests, one per line',h('textarea',{name:'guestNames',rows:3},(b.guestNames||[]).join('\n')),'full'),field('Private notes',h('textarea',{name:'notes',rows:2,maxlength:2000},b.notes||''),'full'),isNew&&h('label',{class:'c full'},h('input',{type:'checkbox',name:'sendEmail',checked:true}),'Email a confirmation to the guest'),e,h('div',{class:'full'},btn));
+ f.addEventListener('input',ev=>{if(ev.target.name!=='notes'&&force){force=false;btn.textContent=isNew?'Add booking':'Save changes';e.textContent=''}if(!touched){const n=+f.elements.nights.value,g=+f.elements.guests.value,p=(S.prices[n-1]||[])[g-1];if(p&&+f.elements.rooms.value===1)total.value=(p/100).toFixed(2)}});if(isNew)f.dispatchEvent(new Event('input'));return f}
+function newDlg(d){open('Add booking',bookingForm({checkIn:d||'',guests:4,nights:1},true))}
+function bookingDlg(b){const id='/bookings/'+encodeURIComponent(b.id),dead=b.status==='cancelled';const close=()=>$('#dlg').close();
+ open(b.name,h('p',{},status(b),' ',h('span',{class:'dim small'},'Booked '+when(b.createdAt)+' · '+(METHODS[b.method]||b.method)+(b.rep?' · Rep '+b.rep:''))),b.emailError&&h('p',{class:'err'},'Confirmation email failed: '+b.emailError),
+ h('div',{class:'acts',style:'margin:0 0 18px'},!dead&&h('button',{class:'btn sm',onclick:async()=>{if(await act(async()=>{const r=await api(id+'/email',{});if(r.emailError)throw new Error('Email failed: '+r.emailError)},'Confirmation sent to '+b.email))close()}},b.emailedAt?'Resend confirmation':'Send confirmation'),b.paymentIntent&&h('a',{class:'btn sm',style:'text-decoration:none',target:'_blank',rel:'noopener',href:'https://dashboard.stripe.com/'+(S.testMode?'test/':'')+'payments/'+b.paymentIntent},'Open in Stripe'),
+ dead?h('button',{class:'btn sm',onclick:async()=>{if(await act(()=>api(id+'/restore',{}),'Booking restored'))close()}},'Restore booking'):h('button',{class:'btn sm bad',onclick:async()=>{if(confirm('Cancel '+b.name+'’s booking and free the room?'+(b.source==='stripe'&&b.paidCents?'\n\nThis does not refund the card. Refunds are done in Stripe.':'')))if(await act(()=>api(id+'/cancel',{}),'Booking cancelled, room released'))close()}},'Cancel booking')),
+ bookingForm(b,false),b.history&&b.history.length?[h('h2',{style:'margin-top:26px'},'History'),h('ul',{class:'hist'},[...b.history].reverse().map(x=>h('li',{},x.what,h('div',{class:'dim'},x.who+', '+when(x.at)))))]:null)}
+const cell=v=>{v=String(v==null?'':v);if(/^[=+\-@\t]/.test(v)&&!/^-?\d+(\.\d+)?$/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+function csv(name,rows){const a=h('a',{href:URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv'})),download:name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+V.guests=()=>{const all=[...new Set(live().flatMap(nights))].sort(),next=all.find(d=>d>=S.today);guestNight=guestNight||next||S.today;const L=live().filter(b=>nights(b).includes(guestNight)).sort((a,b)=>a.name.localeCompare(b.name)),opts=[...new Set([...all,guestNight])].sort();
+ return[h('div',{class:'bar'},h('h1',{},'Guests on '+fmt(guestNight,{weekday:'long',month:'long',day:'numeric'})),h('select',{class:'noprint','aria-label':'Night',onchange:e=>{guestNight=e.target.value;draw()}},opts.map(d=>h('option',{value:d,selected:d===guestNight},fmt(d,{weekday:'short',month:'short',day:'numeric',year:'numeric'})))),L.length?[h('button',{class:'btn noprint',onclick:()=>print()},'Print'),h('button',{class:'btn noprint',onclick:()=>csv('guests-'+guestNight+'.csv',[['Lead guest','Other guests','Guests','Rooms','Phone','Email','Check in','Nights','Owes USD','Notes'],...L.map(b=>[b.name,b.guestNames.join('; '),b.guests,b.rooms,b.phone,b.email,b.checkIn,b.nights,(owed(b)/100).toFixed(2),b.notes])])},'Download CSV')]:null),
+ L.length?[h('p',{class:'dim'},pl(L.reduce((t,b)=>t+b.guests,0),'guest')+' in '+pl(L.reduce((t,b)=>t+b.rooms,0),'room')),h('div',{class:'scroll'},h('table',{},h('thead',{},h('tr',{},h('th',{class:'po'},'In'),h('th',{},'Lead guest'),h('th',{},'Guests'),h('th',{class:'hide-s'},'Phone'),h('th',{class:'hide-s'},'Stay'),h('th',{},'Status'))),h('tbody',{},L.map(b=>h('tr',{},h('td',{class:'po'},'☐'),h('td',{},h('button',{class:'link',onclick:()=>bookingDlg(b)},b.name),b.guestNames.length?h('div',{class:'small'},b.guestNames.join(', ')):null,b.notes?h('div',{class:'dim small'},b.notes):null),h('td',{},b.guests+(b.rooms>1?' ('+b.rooms+' rooms)':'')),h('td',{class:'hide-s'},b.phone||'None'),h('td',{class:'hide-s'},b.checkIn===guestNight?'Arrives, '+pl(b.nights,'night'):'Since '+fmt(b.checkIn)),h('td',{},status(b)))))))]:h('p',{class:'empty'},'Nobody is booked for this night.')]};
+V.payments=()=>{const mon=b=>new Date(b.createdAt).toLocaleDateString('en-CA',{timeZone:'America/Toronto'}).slice(0,7),months=[...new Set(S.bookings.map(mon))].sort().reverse(),L=S.bookings.filter(b=>!payMonth||mon(b)===payMonth),sum=(a,f)=>a.reduce((t,b)=>t+f(b),0);
+ return[h('div',{class:'bar'},h('h1',{},'Payments'),h('select',{'aria-label':'Month booked',onchange:e=>{payMonth=e.target.value;draw()}},h('option',{value:''},'All months'),months.map(m=>h('option',{value:m,selected:m===payMonth},fmt(m+'-01',{month:'long',year:'numeric'})))),L.length?h('button',{class:'btn',onclick:()=>csv('payments'+(payMonth?'-'+payMonth:'')+'.csv',[['Booked','Guest','Check in','Status','Paid by','Total USD','Paid USD','Owes USD','Rep','Stripe payment'],...L.map(b=>[b.createdAt,b.name,b.checkIn,b.status,METHODS[b.method]||b.method,(b.totalCents/100).toFixed(2),(b.paidCents/100).toFixed(2),(owed(b)/100).toFixed(2),b.rep,b.paymentIntent||''])])},'Download CSV'):null),
+ h('div',{class:'stats'},h('div',{},h('b',{},usd(sum(L.filter(b=>b.method==='stripe'),b=>b.paidCents))),'Paid online'),h('div',{},h('b',{},usd(sum(L.filter(b=>b.method!=='stripe'),b=>b.paidCents))),'Paid other ways'),h('div',{},h('b',{},usd(sum(L,owed))),'Still owed')),h('p',{class:'dim small'},'US dollars, before Stripe fees. Refunds made in Stripe don’t show here, so cancelled bookings still count what was paid.'),
+ L.length?h('div',{class:'scroll'},h('table',{},h('thead',{},h('tr',{},h('th',{class:'hide-s'},'Booked'),h('th',{},'Guest'),h('th',{class:'hide-s'},'Paid by'),h('th',{class:'r'},'Paid'),h('th',{},'Status'))),h('tbody',{},L.map(b=>h('tr',{class:'go',onclick:()=>bookingDlg(b)},h('td',{class:'hide-s'},when(b.createdAt)),h('td',{},h('button',{class:'link'},b.name),h('div',{class:'dim small'},stay(b))),h('td',{class:'hide-s'},METHODS[b.method]||b.method),h('td',{class:'r'},usd(b.paidCents)),h('td',{},status(b))))))):h('p',{class:'empty'},'No payments yet.')]};
+const link=r=>S.siteUrl+'/?rep='+r.code;const sales=r=>r.code?live().filter(b=>b.rep===r.code):[];const earned=r=>Math.round(sales(r).reduce((t,b)=>t+b.totalCents*(b.repPct||0)/100,0));
+V.reps=()=>{const g=s=>S.reps.filter(r=>r.status===s),n=g('new'),a=g('approved'),d=g('declined');
+ return[h('div',{class:'bar'},h('h1',{},'Reps'),h('button',{class:'btn main',onclick:addRepDlg},'Add rep')),
+ h('h2',{},'New applications'),n.length?h('div',{class:'grid'},n.map(r=>h('section',{class:'card'},h('h3',{},r.name),h('div',{},r.email),h('div',{class:'dim'},[r.phone,r.school,r.instagram&&'Instagram '+r.instagram,r.tiktok&&'TikTok '+r.tiktok].filter(Boolean).join(' · ')),h('div',{class:'dim small'},'Applied '+when(r.submittedAt)),h('div',{class:'acts'},h('button',{class:'btn sm main',onclick:()=>repDlg(r,true)},'Approve'),h('button',{class:'btn sm',onclick:()=>act(()=>api('/reps/'+r.id,{status:'declined'}),r.name+' declined')},'Decline'))))):h('p',{class:'empty'},'No applications waiting.'),
+ h('h2',{},'Active reps'),a.length?h('div',{class:'scroll'},h('table',{},h('thead',{},h('tr',{},h('th',{},'Rep'),h('th',{class:'r'},'Bookings'),h('th',{class:'r hide-s'},'Sales'),h('th',{class:'r hide-s'},'Commission earned'),h('th',{class:'r'},'To pay'),h('th',{},''))),h('tbody',{},a.map(r=>h('tr',{},h('td',{},h('button',{class:'link',onclick:()=>repDlg(r)},r.name),h('div',{class:'dim small'},r.code+' · '+r.commission+'%')),h('td',{class:'r'},sales(r).length),h('td',{class:'r hide-s'},usd(sales(r).reduce((t,b)=>t+b.totalCents,0))),h('td',{class:'r hide-s'},usd(earned(r))),h('td',{class:'r'},usd(earned(r)-r.paidCents)),h('td',{},h('button',{class:'btn sm',onclick:async()=>{try{await navigator.clipboard.writeText(link(r));toast('Link copied: '+link(r))}catch(e){prompt('Copy this link',link(r))}}},'Copy link'))))))):h('p',{class:'empty'},'No active reps yet.'),
+ d.length?[h('h2',{},'Declined'),h('p',{},d.map(r=>h('button',{class:'link',style:'margin-right:16px',onclick:()=>repDlg(r)},r.name)))]:null]};
+function repDlg(r,approve){const e=h('p',{class:'err full',role:'alert'});open(approve?'Approve '+r.name:r.name,h('p',{class:'dim'},[r.email,r.phone].filter(Boolean).join(' · ')),h('form',{class:'f',onsubmit:async ev=>{ev.preventDefault();const f=ev.target.elements;try{const x=await api('/reps/'+r.id,{status:f.status.value,code:f.code.value,commission:f.commission.value,paidCents:Math.round(f.paid.value*100),notes:f.notes.value});await load();$('#dlg').close();toast(x.status==='approved'?x.name+' is active. Their code is '+x.code:'Saved')}catch(x){e.textContent=x.message}}},
+ field('Status',h('select',{name:'status'},[['new','New'],['approved','Active'],['declined','Declined']].map(([v,l])=>h('option',{value:v,selected:(approve?'approved':r.status)===v},l)))),field('Commission %',h('input',{name:'commission',type:'number',min:0,max:100,step:'0.5',required:true,value:approve&&!r.commission?'':r.commission})),field('Referral code',h('input',{name:'code',maxlength:20,placeholder:'Made for you if left blank',value:r.code})),field('Commission paid so far (USD)',h('input',{name:'paid',type:'number',min:0,step:'0.01',value:(r.paidCents/100).toFixed(2)})),field('Private notes',h('textarea',{name:'notes',rows:2},r.notes||''),'full'),h('p',{class:'dim small full',style:'margin:0'},'A new percentage applies to future bookings. Past bookings keep the rate they were made at.'),e,h('div',{class:'full'},h('button',{class:'btn main'},approve?'Approve rep':'Save'))))}
+function addRepDlg(){const e=h('p',{class:'err full',role:'alert'});open('Add rep',h('form',{class:'f',onsubmit:async ev=>{ev.preventDefault();const o=Object.fromEntries(new FormData(ev.target));try{const r=await api('/reps',o);await load();repDlg({code:'',commission:0,paidCents:0,notes:'',...r},true)}catch(x){e.textContent=x.message}}},field('Full name',h('input',{name:'name',required:true})),field('Email',h('input',{name:'email',type:'email',required:true})),field('Phone',h('input',{name:'phone',type:'tel'})),field('Instagram',h('input',{name:'instagram'})),e,h('div',{class:'full'},h('button',{class:'btn main'},'Continue'))))}
+$('#dlg').addEventListener('click',e=>{if(e.target===$('#dlg')&&!e.target.querySelector('form'))$('#dlg').close()});
+load().catch(e=>$('#main').replaceChildren(h('p',{class:'err'},e.message)));
+setInterval(()=>{if(!document.hidden&&!$('#dlg').open&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))load().catch(()=>{})},60000);
+</script></body></html>

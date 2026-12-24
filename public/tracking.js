@@ -9,6 +9,8 @@
  */
 (function (w, d) {
   'use strict';
+  // Rep referral links look like /?rep=CODE. Remember the code so the booking is credited.
+  try { var rep = /[?&]rep=([A-Za-z0-9]{2,20})/.exec(w.location.search); if (rep) w.localStorage.setItem('nb_rep', rep[1].toUpperCase()); } catch (e) {}
   var GA_ID = 'G-LNHYKVQ8YQ';
   var PIXEL_ID = '1139346938744071';
   var CURRENCY = 'USD';
