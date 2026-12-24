@@ -165,7 +165,7 @@ function weekendCalendar(nights,onPick){
  if(!eligible(arrival,nights,today))arrival='';
  const month=dateFor(arrival||today);
  month.setUTCDate(1);
- $('rule').innerHTML=(nights===1?'Tap your check-in day, Friday or Saturday.':'Tap the Friday you check in.')+'<small>Check-out is set for you.</small>';
+ $('rule').innerHTML='Tap your check-in day.<small>'+(nights===1?'Friday or Saturday.':'Fridays only.')+' We set your check-out.</small>';
  function summary(){
   $('purchase').disabled=!arrival;
   if(!arrival){$('departure').textContent='Select a pink date to continue.';return}
