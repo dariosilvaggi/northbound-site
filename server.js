@@ -11,9 +11,11 @@ const { Pool } = require('pg');
 const { quote, parseStay } = require('./lib/pricing');
 const { create, Refused, nightsOf, todayInWindsor, addDays } = require('./lib/store');
 const mail = require('./lib/mail');
+const promos = require('./lib/promo');
 
 const PORT = process.env.PORT || 3000;
 const stripe = process.env.STRIPE_SECRET_KEY ? Stripe(process.env.STRIPE_SECRET_KEY) : null;
+const promo = stripe ? promos.create(stripe) : null;
 const pool = process.env.DATABASE_URL
   ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.PGSSLMODE === 'disable' ? false : { rejectUnauthorized: false } })
   : null;
@@ -54,12 +56,16 @@ app.post('/api/webhook/stripe', express.raw({ type: 'application/json' }), wrap(
     if (s.payment_status === 'unpaid') return res.json({ received: true });
     const field = (s.custom_fields || []).find(f => f.key === 'guestname');
     const nights = parseInt(m.nights), guests = parseInt(m.travelers);
+    const discountCents = (s.total_details && s.total_details.amount_discount) || 0;
+    let promoCode = discountCents ? m.promo || '' : '';
+    if (discountCents && !promoCode) try { promoCode = await promo.usedOn(s.id); } catch (e) { console.error('Promo code lookup failed:', e.message); }
     const saved = await store.recordPaid({
       id: s.id, source: 'stripe', method: 'stripe',
       name: ((field && field.text && field.text.value) || who.name || `${m.firstName || ''} ${m.lastName || ''}`).trim() || 'Name not given',
       email: s.customer_email || who.email || '', phone: who.phone || m.phone || '',
       checkIn: m.checkIn || '', nights: nights || 1, guests: guests || 1,
       totalCents: s.amount_total || 0, paidCents: s.amount_total || 0, currency: s.currency || 'usd',
+      promo: promoCode, discountCents,
       paymentIntent: typeof s.payment_intent === 'string' ? s.payment_intent : '',
       rep: m.rep || '', notes: m.checkIn ? '' : (m.weekend || '')
     }, m.holdId);
@@ -97,6 +103,7 @@ const limit = (max, extra) => rateLimit({ windowMs: 15 * 60 * 1000, max, standar
 app.use('/api/', limit(300));
 app.use('/api/checkout', limit(20, { skip: req => req.method !== 'POST' }));
 app.use('/api/rep-application', limit(10));
+app.use('/api/promo', limit(20));
 app.use('/admin/', limit(1500));
 
 // Benny Benassi (Aug 2026) and SYNC Festival (Jul 2026) are over.
@@ -109,6 +116,14 @@ app.use(express.json({ limit: '200kb' }));
 // ── Booking ──────────────────────────────────────────────────────
 app.get('/api/availability', needStore, wrap(async (req, res) => {
   res.set('Cache-Control', 'no-store').json(await store.availability());
+}));
+
+// Shows a guest what a promo code takes off before they go to Stripe.
+app.post('/api/promo', wrap(async (req, res) => {
+  const q = quote(Number(req.body.nights), Number(req.body.guests));
+  if (!promo || !q) return res.status(400).json({ error: 'Please choose a package again.' });
+  const { code, label, offCents, totalCents } = await promo.find(req.body.code, q.totalCents);
+  res.json({ code, label, offCents, totalCents });
 }));
 
 // Frees a held room when a guest backs out, but only once Stripe agrees the session can't be paid.
@@ -133,6 +148,9 @@ app.post('/api/checkout', needStore, wrap(async (req, res) => {
   const stay = parseStay(req.body.date, nights);
   if (!stay) return res.status(400).json({ error: 'Please choose one of the pink dates.' });
 
+  const code = String(req.body.promo || '').trim();
+  const deal = code ? await promo.find(code, q.totalCents) : null;
+
   if (req.body.previousHold) await dropHold(req.body.previousHold);
   const holdId = await store.hold(nightsOf({ checkIn: stay.checkIn, nights }), visitor(req));
 
@@ -146,7 +164,7 @@ app.post('/api/checkout', needStore, wrap(async (req, res) => {
   try {
     const s = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
-      allow_promotion_codes: true,
+      ...(deal ? { discounts: [{ promotion_code: deal.id }] } : { allow_promotion_codes: true }),
       line_items: lineItems,
       mode: 'payment',
       expires_at: Math.floor(Date.now() / 1000) + 31 * 60, // the held room is released after this
@@ -155,7 +173,7 @@ app.post('/api/checkout', needStore, wrap(async (req, res) => {
       custom_text: { submit: { message: `All sales are final. Everyone must be 19+ on check-in day with valid ID and border documents. [Booking policy](${SITE_URL}/faq#policy)` } },
       metadata: {
         tripId: `weekend-${nights}n-${guests}g`, holdId, rep: await store.activeRep(req.body.rep),
-        checkIn: stay.checkIn, checkOut: stay.checkOut, nights: String(nights),
+        checkIn: stay.checkIn, checkOut: stay.checkOut, nights: String(nights), promo: deal ? deal.code : '',
         weekend, packageName, packagePrice: String(q.baseCents / 100), travelers: String(guests),
         baseCents: String(q.baseCents), matCents: String(q.matCents), hstCents: String(q.hstCents)
       },
@@ -200,6 +218,7 @@ app.get('/api/checkout-session', async (req, res) => {
       packagePrice: (+m.baseCents || 0) / 100,
       travelers:    parseInt(m.travelers, 10) || 1,
       checkIn:      m.checkIn || '',
+      coupon:       m.promo || '',
       livemode:     !!s.livemode
     });
   } catch (err) {
@@ -268,6 +287,10 @@ api.post('/bookings/:id/email', wrap(async (req, res) => {
 }));
 api.post('/reps', wrap(async (req, res) => res.json(await store.addRep(req.body))));
 api.post('/reps/:id', wrap(async (req, res) => res.json(await store.editRep(req.params.id, req.body))));
+const needStripe = (req, res, next) => promo ? next() : res.status(503).json({ error: 'Stripe isn’t connected, so promo codes are unavailable.' });
+api.get('/promos', needStripe, wrap(async (req, res) => res.set('Cache-Control', 'no-store').json(await promo.list())));
+api.post('/promos', needStripe, wrap(async (req, res) => res.json(await promo.add(req.body))));
+api.post('/promos/:id', needStripe, wrap(async (req, res) => { await promo.setActive(req.params.id, req.body.active); res.json({ ok: true }); }));
 app.use('/admin/api', admin, needStore, api);
 
 // ── SEO ──────────────────────────────────────────────────────────

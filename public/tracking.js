@@ -14,6 +14,9 @@
   // Rep referral links look like /?rep=CODE. Remember the code so the booking is credited.
   try { var rep = /[?&]rep=([A-Za-z0-9]{2,20})/.exec(w.location.search); if (rep) w.localStorage.setItem('nb_rep', rep[1].toUpperCase()); } catch (e) {}
 
+  // Promo links look like /?promo=CODE. The packages page fills the code in for this visit.
+  try { var promo = /[?&]promo=([A-Za-z0-9_-]{2,40})/.exec(w.location.search); if (promo) w.sessionStorage.setItem('nb_promo', promo[1].toUpperCase()); } catch (e) {}
+
   // Take the Stripe session ID out of the address before Google or Meta can read it.
   var sid = /[?&]session_id=(cs_(?:test|live)_[A-Za-z0-9]+)/.exec(w.location.search);
   if (sid) try { w.history.replaceState(null, '', w.location.pathname); } catch (e) {}
@@ -40,7 +43,7 @@
   w.fbq('track', 'PageView');
 
   // ── Events ──────────────────────────────────────────────────────
-  // sel = { id, packageName, price, value, travelers, checkIn }
+  // sel = { id, packageName, price, value, travelers, checkIn, coupon }
   function num(n) { n = parseFloat(n); return isFinite(n) ? Math.round(n * 100) / 100 : 0; }
 
   function ga(name, sel, extra) {
@@ -49,6 +52,7 @@
       items: [{ item_id: sel.id, item_name: 'Northbound Weekend', item_category: 'Weekend Trip', item_variant: sel.packageName, price: num(sel.price), quantity: 1 }]
     };
     if (sel.checkIn) p.check_in_date = sel.checkIn;
+    if (sel.coupon) p.coupon = sel.coupon;
     for (var k in (extra || {})) p[k] = extra[k];
     w.gtag('event', name, p);
   }
@@ -74,7 +78,7 @@
       if (!data.livemode || !(data.value > 0)) return;
       var key = 'nb_purchase_' + data.transaction_id;
       try { if (w.localStorage.getItem(key)) return; } catch (e) {}
-      var sel = { id: data.id, packageName: data.packageName, price: data.packagePrice, value: data.value, travelers: data.travelers, checkIn: data.checkIn };
+      var sel = { id: data.id, packageName: data.packageName, price: data.packagePrice, value: data.value, travelers: data.travelers, checkIn: data.checkIn, coupon: data.coupon };
       ga('purchase', sel, { transaction_id: data.transaction_id, tax: num(data.tax), currency: data.currency || CURRENCY });
       fb('Purchase', sel, data.transaction_id);
       try { w.localStorage.setItem(key, '1'); } catch (e) {}

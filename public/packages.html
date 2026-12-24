@@ -70,6 +70,10 @@ main{max-width:1050px}
 #request #departure{margin:12px 0;color:#ff9cdd;line-height:1.4;font-weight:700}
 #request #purchase:disabled{opacity:.5;cursor:default;box-shadow:none}
 #request #email-note{margin:10px 0 12px}
+#promo-row{margin:14px 0 0}#promo-row label{display:block;font-weight:bold;font-size:14px;margin-bottom:6px}#promo-row>div{display:flex;gap:8px}
+#request #promo{flex:1 1 auto;width:auto;min-width:0;min-height:46px;margin:0;padding:8px 12px;border-radius:9px;border:1px solid #6d5f7d;background:#0d0817;color:#fff;font-size:16px;text-transform:uppercase}
+#request #promo-apply{flex:0 0 auto;width:auto;min-height:46px;margin:0;padding:8px 18px;border-radius:9px;border:1px solid #ff83da;background:none;color:#ff95df;font-weight:bold;font-size:16px;cursor:pointer}#request #promo-apply:disabled{opacity:.5}
+#promo-note{margin:7px 0 0;font-size:14px;color:#ffb3c0}#promo-note.ok{color:#8ff0b5}#promo-note:empty{display:none}
 @media(max-width:420px){#calendar{padding:9px 6px}.inside{padding:15px}.weekdays,#dates{gap:2px}}
 .pass .pic{overflow:hidden;height:auto;aspect-ratio:2/1}
 .pic .windsor-friends{object-position:50% 58%}
@@ -104,6 +108,7 @@ main{max-width:1050px}
 <div class="weekdays" aria-hidden="true"><span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span></div>
 <div id="dates"></div></div>
 <p id="departure" aria-live="polite"></p>
+<div id="promo-row"><label for="promo">Promo code</label><div><input id="promo" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" aria-describedby="promo-note"><button type="button" id="promo-apply">Apply</button></div><p id="promo-note" role="status"></p></div>
 <p class="note" id="email-note">You’ll enter your details and pay securely with Stripe. All sales are final.</p>
 <button class="book-card" id="purchase" type="submit" aria-describedby="email-note" disabled>Purchase Booking</button>
 </form><ol id="days"></ol>
@@ -145,7 +150,8 @@ const loadRooms=()=>fetch('/api/availability').then(r=>r.ok?r.json():null).then(
 loadRooms();
 let arrival='';
 function stored(box,key){try{return box.getItem(key)||''}catch(e){return ''}}
-function track(event,n,g){try{const total=prices[n-1][g-1]*g;window.NBTrack&&NBTrack[event]({id:'weekend-'+n+'n-'+g+'g',weekend:'Northbound Weekend',packageName:n+(n===1?' night · ':' nights · ')+g+(g===1?' guest':' guests'),price:total,value:total,travelers:g,checkIn:arrival})}catch(e){}}
+let deal=null;
+function track(event,n,g){try{const total=prices[n-1][g-1]*g;window.NBTrack&&NBTrack[event]({id:'weekend-'+n+'n-'+g+'g',weekend:'Northbound Weekend',packageName:n+(n===1?' night · ':' nights · ')+g+(g===1?' guest':' guests'),price:total,value:deal?deal.totalCents/100:total,travelers:g,checkIn:arrival,coupon:deal?deal.code:''})}catch(e){}}
 let carted='';
 function weekendCalendar(nights,onPick){
  const today=todayInWindsor();
@@ -206,7 +212,34 @@ function selectGuests(g){
  btn.innerHTML='<span class="pic"><img alt="" src="media/'+img+'.jpg" class="'+img+'"><span class="nights">'+stay+'</span></span><span class="guests">'+room+' per room</span><span class="cost"><span class="price">$'+p+'</span><span class="unit">USD / person</span></span><span class="subtotal">$' + (p*g) + ' USD total</span><span class="bottom book-card">BOOK NOW</span>';
  btn.onclick=()=>{
  $('title').textContent=name;
- $('total').innerHTML='<div class="row"><span>$'+p+' × '+room+'</span><strong>$'+p*g+' USD</strong></div>Estimated room total for the entire stay<br>Dinner · '+(n===2?'Included':'Not included');
+ const money=c=>'$'+(c/100).toFixed(c%100?2:0)+' USD';
+ const showTotal=()=>{
+  $('total').innerHTML='<div class="row"><span>$'+p+' × '+room+'</span><strong>'+money(p*g*100)+'</strong></div>'+(deal?'<div class="row"><span id="off"></span><strong>−'+money(deal.offCents)+'</strong></div><div class="row"><span>You pay</span><strong>'+money(deal.totalCents)+'</strong></div>':'')+'Estimated room total for the entire stay<br>Dinner · '+(n===2?'Included':'Not included');
+  if(deal)$('off').textContent=deal.code+' · '+deal.label;
+ };
+ const promoNote=(text,ok)=>{$('promo-note').textContent=text;$('promo-note').className=ok?'ok':''};
+ const clearPromo=()=>{deal=null;promoNote('');showTotal()};
+ const applyPromo=()=>{
+  const code=$('promo').value.trim();
+  clearPromo();
+  if(!code){try{sessionStorage.removeItem('nb_promo')}catch(e){}return}
+  $('promo-apply').disabled=true;
+  fetch('/api/promo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,nights:n,guests:g})})
+   .then(r=>r.json())
+   .then(r=>{
+    if($('title').textContent!==name||$('promo').value.trim()!==code)return;
+    if(!r.code)throw new Error(r.error);
+    deal=r;showTotal();promoNote(r.label+' applied',true);
+    try{sessionStorage.setItem('nb_promo',r.code)}catch(e){}
+   })
+   .catch(e=>{if($('title').textContent===name)promoNote(e.message&&!/fetch|JSON|token/i.test(e.message)?e.message:'We couldn’t check that code. Please try again.')})
+   .finally(()=>{$('promo-apply').disabled=false});
+ };
+ $('promo-apply').onclick=applyPromo;
+ $('promo').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();applyPromo()}};
+ $('promo').oninput=()=>{if(deal||$('promo-note').textContent)clearPromo()};
+ $('promo').value=stored(sessionStorage,'nb_promo');
+ applyPromo();
  $('days').innerHTML='<li><b>Day 1 · Check in and head out</b>Drop your bags at the hotel and use your pass at participating downtown clubs.</li>'+(n===2?'<li><b>Day 2 · A second night out</b>Start with breakfast, spend the afternoon downtown and head back out for a second night of club access.</li>':'')+'<li><b>Day '+(n+1)+' · Breakfast and checkout</b>Meet up for breakfast at the hotel before heading home.</li>';
  const picked=()=>{if(carted!==name){carted=name;track('addToCart',n,g)}};
  carted='';
@@ -218,7 +251,7 @@ function selectGuests(g){
    const button=$('purchase'),note=$('email-note'),label=button.textContent;
    button.disabled=true;button.textContent='Opening secure checkout…';
    track('beginCheckout',n,g);
-   fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:arrival,nights:n,guests:g,rep:stored(localStorage,'nb_rep'),previousHold:stored(sessionStorage,'nb_hold')})})
+   fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:arrival,nights:n,guests:g,rep:stored(localStorage,'nb_rep'),promo:$('promo').value.trim(),previousHold:stored(sessionStorage,'nb_hold')})})
     .then(r=>r.json())
     .then(r=>{if(!r.url){loadRooms().then(()=>weekendCalendar(n,picked));throw new Error(r.error)}try{sessionStorage.setItem('nb_hold',r.hold)}catch(e){}location.href=r.url})
     .catch(error=>{window.NBTrack&&NBTrack.checkoutError(error.message);note.textContent=error.message&&!/fetch|JSON|token/i.test(error.message)?error.message:'Checkout didn’t open. Please try again.';button.disabled=false;button.textContent=label});
