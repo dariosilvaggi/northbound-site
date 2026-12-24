@@ -1,20 +1,86 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Become a Rep | NorthBound Weekends</title>
-<meta name="description" content="Bring your crew to Windsor and earn commission on every booking you refer."><link rel="canonical" href="https://www.northboundweekends.com/rep"><meta property="og:type" content="website"><meta property="og:site_name" content="NorthBound Weekends"><meta property="og:title" content="Become a Rep | NorthBound Weekends"><meta property="og:description" content="Bring your crew to Windsor and earn commission on every booking you refer."><meta property="og:url" content="https://www.northboundweekends.com/rep"><meta property="og:image" content="https://www.northboundweekends.com/og-image.png"><meta name="twitter:card" content="summary_large_image">
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Become a Rep | Northbound Weekends</title>
 <meta name="theme-color" content="#0b0714">
-<link rel="icon" href="/logo-sm.webp">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Permanent+Marker&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/site.css">
-<script src="/tracking.js"></script>
-</head>
-<body class="inner">
-<header class="head"><a href="/" aria-label="NorthBound Weekends home"><img src="/logo-sm.webp" width="288" height="400" alt="NorthBound Weekends"></a><div class="head-r"><nav aria-label="Main"><a href="/clubs">Clubs</a><a href="/travel">Travel</a><a href="/rep" aria-current=page>Become a Rep</a></nav><div class="tag1">ONE BORDER. <span class="pink">ONE WILD NIGHT.</span></div><div class="tag2">WINDSOR CANADA</div></div></header><main class="wrap"><div class="hero"><div class="art"><div class="scene" style="--a:linear-gradient(180deg,#3a1166,#0b0714 88%);--b:#f05fc8;--c:#9a5bff;--glow:#8a2bd6aa" data-photo="/media/rep.jpg" aria-hidden="true"><b></b><i></i></div></div><div class="hero-b"><span class="eyebrow">NorthBound ambassador reps</span><h1>Become a <span class="pink">rep.</span></h1><p class="lede">Always the one making plans in the group chat? Bring your crew to Windsor and earn commission on every booking you refer.</p></div></div>
-<div class="steps" style="counter-reset:none"><section class="sec" style="margin:0"><h2 style="font-size:27px">What you&rsquo;ll do</h2><p>Share weekend plans with friends. Help them compare packages, pick a date and get their crew together.</p></section><section><h2 class="n" style="font-size:27px">What you can earn</h2><ul class="ticks"><li>Commission on bookings you refer</li><li>Exclusive merch and VIP access</li><li>Free trips for top performers</li></ul></section></div>
-<section class="sec panel"><h2>Ambassador rep application</h2><p style="margin-bottom:18px">Only your name and email are required.</p><form class="form" id="rep-form"><label>Full name<input name="name" autocomplete="name" required></label><label>Email<input name="email" type="email" autocomplete="email" required></label><label>Phone<input name="phone" type="tel" autocomplete="tel"></label><label>School<input name="school" autocomplete="organization"></label><label>Instagram<input name="instagram" placeholder="@yourhandle"></label><label>TikTok<input name="tiktok" placeholder="@yourhandle"></label><div class="full"><button class="btn">Send application</button><p class="msg" role="alert"></p></div></form></section></main><footer class="foot"><nav aria-label="Footer"><a href="/packages">Packages</a><a href="/included">What&rsquo;s included</a><a href="/clubs">Clubs</a><a href="/travel">Travel</a><a href="/faq">FAQ</a><a href="/faq#policy">Booking policy</a><a href="/rep">Become a Rep</a></nav><p><a href="tel:+15197968882">1-519-796-8882</a> &nbsp; <a href="mailto:northboundweekends@gmail.com">northboundweekends@gmail.com</a></p><p>&copy; 2026 NorthBound Weekends. 19+ nightlife. Bring valid ID.</p></footer>
-<script src="/site.js"></script>
-</body>
-</html>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 86% 0%,#311342,transparent 54%),#0b0714;min-height:100svh;color:white;font-family:Arial,Helvetica,sans-serif}
+a,button{color:inherit;font:inherit;cursor:pointer;text-decoration:none;-webkit-tap-highlight-color:transparent}
+button{padding:0;background:none;border:none;text-align:left}
+:focus-visible{outline:3px solid #ff88db;outline-offset:4px}
+header,main{width:min(90%,1280px);margin:auto}
+header,.row,.foot,.bottom{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{padding:30px 0;border-bottom:1px solid #ffffff23}
+.brand{font-weight:950;font-size:26px;line-height:.89;letter-spacing:-1.5px;transform:skew(-5deg)}.brand i{color:#fe4ac8}.brand small{display:block;font-size:10px;letter-spacing:5px;font-weight:700;margin:8px 0 0 2px}
+.back{font-size:14px;color:#eadfec;display:flex;align-items:center;gap:9px}.back b{font-size:22px}
+main{padding:clamp(28px,5.5vh,74px) 0 38px}
+.kicker{font-size:12px;color:#ff83da;letter-spacing:2.4px;text-transform:uppercase;font-weight:800;margin:0}
+h1,h2,h3,p{margin:0}h1,h2,.price,.nights{font-weight:950;letter-spacing:-.065em}
+h1{font-size:clamp(54px,6.4vw,94px);line-height:.98;margin:12px 0 15px;text-transform:uppercase}h1 span,.price{color:#ff5acb}
+.lead{font-size:clamp(16px,1.35vw,20px);color:#e5dcea;line-height:1.45}
+
+header,main{max-width:1040px}
+.hero{padding:clamp(24px,5vw,55px);border-radius:18px;background:linear-gradient(90deg,#160b22fa,#1c0e24aa 65%,#13062044),var(--photo) center/cover}
+h1{font-size:clamp(38px,6vw,76px)}
+.lead{max-width:45ch}
+section{display:grid;grid-template-columns:repeat(2,1fr);gap:28px 40px;margin:30px 0}
+article{padding-top:20px;border-top:1px solid #ffffff36}
+h2{font-size:25px;letter-spacing:-.04em;margin-bottom:10px}
+article p,li{line-height:1.55;color:#e6ddea;margin:8px 0}
+ul{padding-left:20px}li::marker{color:#ff77d9}
+article a,.more{color:#ff9cdb;text-decoration:underline;text-underline-offset:4px;display:inline-block;margin:8px 12px 6px 0}
+.cta{display:inline-block;background:linear-gradient(100deg,#bb127e,#7036d4);border-radius:10px;padding:15px 22px;font-weight:800;margin-top:20px}
+@media(max-width:650px){section{grid-template-columns:1fr;gap:16px}.hero{padding:24px 16px}h1{font-size:10vw}.kicker{font-size:10px}.back{font-size:13px}}
+form{padding:clamp(18px,4vw,38px);border-radius:18px;background:#20142e;scroll-margin-top:18px}
+form p{color:#e2d6eb;line-height:1.5;overflow-wrap:anywhere}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:22px 0}
+label{font-weight:bold;font-size:15px}
+input{font:inherit;font-size:16px;font-weight:400;width:100%;margin-top:7px;color:white;border:1px solid #726180;background:#100a19;border-radius:8px;padding:13px}
+form a{color:#ff99dc;text-decoration:underline}
+#help{margin-top:14px}
+@media(max-width:600px){.fields{grid-template-columns:1fr}}
+.hero{background:linear-gradient(90deg,#100519 19%,#100519de 33%,transparent 47%),var(--photo) right center/80% auto no-repeat,#0b0411;min-height:min(40.5vw,468px);padding:3%;display:flex;flex-direction:column;align-items:flex-start;justify-content:center}
+.hero h1{font-size:clamp(40px,5vw,60px);max-width:9ch}
+.hero .lead{max-width:37%;font-size:clamp(16px,1.5vw,18px)}
+@media(max-width:800px){.hero{display:block;background:#1b0d26;padding:0 20px 24px;overflow:hidden}.hero::before{content:"";display:block;margin:0 -20px 20px;aspect-ratio:1.4;background:var(--photo) 89% top/cover}.hero .lead,.hero h1{max-width:none}.hero h1{font-size:clamp(30px,9vw,52px)}}
+</style><link rel="stylesheet" href="crest.css"><link rel="icon" type="image/webp" href="media/northbound.webp"><meta name="description" content="Bring your crew to Windsor and earn commission on every booking you refer."><link rel="canonical" href="https://www.northboundweekends.com/rep"><meta property="og:type" content="website"><meta property="og:title" content="Become a Rep | Northbound Weekends"><meta property="og:description" content="Bring your crew to Windsor and earn commission on every booking you refer."><meta property="og:url" content="https://www.northboundweekends.com/rep"><meta property="og:image" content="https://www.northboundweekends.com/og-image.png"><meta name="twitter:card" content="summary_large_image"><script src="tracking.js"></script></head><body><header><a class="crest" href="index.html" aria-label="Northbound Weekends home"><svg viewBox="52 57 270 322" aria-hidden="true"><image href="media/northbound.webp" width="384" height="405"/></svg></a><div class="tagline">One border. <span>One wild night.</span><small>Windsor Canada</small></div><a class="back book-nav" data-page="packages" href="packages.html">BOOK NOW</a></header><a class="book-dock" href="packages.html" data-page="packages">BOOK NOW</a><main>
+<div class="hero" style="--photo:url(media/campus-rep.png)"><p class="kicker">Northbound Ambassador Reps</p>
+<h1>Become a <span>rep.</span></h1>
+<p class="lead">Always the one making plans in the group chat? Bring your crew to Windsor and earn commission on every booking you refer.</p>
+<a class="cta" href="#apply">Apply to be a rep ↓</a></div>
+<section><article><h2>What you’ll do</h2><p>Share weekend plans with friends. Help them compare packages, pick a date and get their crew together.</p></article>
+<article><h2>What you can earn</h2><ul><li>Commission on bookings you refer</li><li>Exclusive merch and VIP access</li><li>Free trips for top performers</li></ul></article>
+</section>
+<form id="apply">
+<h2>Ambassador Rep Application</h2>
+<p>Only your name and email are required.</p>
+<div class="fields">
+<label>Full name<input name="Full name" required maxlength="90" autocomplete="name" pattern=".*\S.*"></label>
+<label>Email<input name="Email" type="email" required maxlength="150" autocomplete="email"></label>
+<label>Phone<input name="Phone" autocomplete="tel" type="tel" maxlength="32"></label>
+<label>Instagram<input name="Instagram" maxlength="65" placeholder="@yourhandle"></label>
+<label>TikTok<input name="TikTok" maxlength="65" placeholder="@yourhandle"></label>
+</div>
+<button class="cta" type="submit">Send application →</button>
+<p id="help" role="status" hidden>Still here? If your email app didn’t open, send your details directly to <a href="mailto:northboundweekends@gmail.com">northboundweekends@gmail.com</a>.</p>
+</form>
+<script>
+document.getElementById('apply').addEventListener('submit',event=>{
+ event.preventDefault();
+ const form=event.currentTarget,help=document.getElementById('help'),button=form.querySelector('button'),d=new FormData(form);
+ button.disabled=true;
+ fetch('/api/rep-application',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:d.get('Full name').trim(),email:d.get('Email').trim(),phone:d.get('Phone'),instagram:d.get('Instagram'),tiktok:d.get('TikTok')})})
+  .then(r=>{if(!r.ok)throw 0;form.reset();help.textContent='Application sent. We’ll be in touch.'})
+  .catch(()=>{help.innerHTML='That didn’t send. Please try again or email <a href="mailto:northboundweekends@gmail.com">northboundweekends@gmail.com</a>.'})
+  .finally(()=>{button.disabled=false;help.hidden=false});
+});
+</script>
+<nav class="resources"><a href="included.html" data-page="included">What’s included</a><a href="travel.html">Travel guide</a></nav></main><script>
+const prices=[[155,99,79,69],[399,219,169,149]];
+const initialGuests=Number(new URLSearchParams(location.search).get('guests'));
+const roomSize=[1,2,3,4].includes(initialGuests)?initialGuests:4;
+function keepGuests(g){
+ document.querySelectorAll('[data-page]').forEach(link=>link.href=link.dataset.page+'.html?guests='+g);
+}
+
+</script><script>keepGuests(roomSize)</script></body></html>

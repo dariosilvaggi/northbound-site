@@ -10,7 +10,7 @@ const rateLimit = require('express-rate-limit');
 const Stripe = require('stripe');
 const { Pool } = require('pg');
 const nodemailer = require('nodemailer');
-const { quote, parseCheckIn } = require('./lib/pricing');
+const { quote, parseStay } = require('./lib/pricing');
 
 const stripe = process.env.STRIPE_SECRET_KEY ? Stripe(process.env.STRIPE_SECRET_KEY) : null;
 const pool = process.env.DATABASE_URL
@@ -191,6 +191,17 @@ async function saveBooking(booking) {
   fs.writeFileSync(BOOKINGS_JSON, JSON.stringify(bookings, null, 2));
 }
 
+// Stripe can deliver the same event twice. Returns true only the first time.
+async function addBookingOnce(booking) {
+  if (pool) {
+    const r = await pool.query('INSERT INTO bookings (id, data) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING', [booking.id, JSON.stringify(booking)]);
+    return r.rowCount === 1;
+  }
+  if ((await loadBookings()).some(b => b.id === booking.id)) return false;
+  await saveBooking(booking);
+  return true;
+}
+
 function newId() { return crypto.randomBytes(6).toString('hex'); }
 
 // ── Stripe webhook (raw body — must be BEFORE express.json()) ────
@@ -214,7 +225,7 @@ const emailTransporter = process.env.SMTP_USER ? nodemailer.createTransport({
 async function sendBookingConfirmation(booking) {
   if (!emailTransporter) { console.log('SMTP not configured - skipping confirmation email'); return; }
   var attendeeList = (booking.attendees || []).map(function(a) { return '<li>' + esc(a.first) + ' ' + esc(a.last) + '</li>'; }).join('');
-  var totalFormatted = booking.amountTotal ? '$' + (booking.amountTotal / 100).toFixed(2) : ('$' + (booking.price || '0'));
+  var totalFormatted = '$' + ((booking.amountTotal || 0) / 100).toFixed(2) + ' USD';
   var emailHtml = '<div style="max-width:600px;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;background:#0b0714;color:#ffffff;padding:40px 30px;border-radius:12px;">'
     + '<div style="text-align:center;margin-bottom:30px;">'
     + '<h1 style="color:#f05fc8;font-size:28px;margin:0;">Booking Confirmed</h1>'
@@ -222,6 +233,7 @@ async function sendBookingConfirmation(booking) {
     + '<div style="background:#171022;padding:24px;border-radius:8px;margin-bottom:20px;">'
     + '<h2 style="color:#f05fc8;font-size:20px;margin:0 0 16px;">' + esc(booking.eventName || 'Your weekend') + '</h2>'
     + '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Guests:</strong> ' + esc(booking.guests) + '</p>'
+    + (booking.checkIn ? '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Check in:</strong> ' + esc(booking.checkIn) + ' &nbsp; <strong style="color:#fff;">Check out:</strong> ' + esc(booking.checkOut) + '</p>' : '')
     + (booking.packageName ? '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Package:</strong> ' + esc(booking.packageName) + '</p>' : '')
     + '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Total Paid:</strong> ' + totalFormatted + '</p>'
     + '<p style="color:#ccc;margin:4px 0;"><strong style="color:#fff;">Booked By:</strong> ' + esc(booking.firstName) + ' ' + esc(booking.lastName) + '</p></div>'
@@ -263,29 +275,23 @@ app.post('/api/webhook/stripe', express.raw({ type: 'application/json' }), async
   }
   if (event.type === 'checkout.session.completed') {
     const s = event.data.object;
-    await saveBooking({
-      id:        s.id,
-      email:     s.customer_email,
-      amountPaid: s.amount_total,
-      currency:  s.currency,
-      metadata:  s.metadata || {},
-      status:    'paid',
-      paidAt:    new Date().toISOString()
+    const who = s.customer_details || {};
+    const field = (s.custom_fields || []).find(f => f.key === 'guestname');
+    const name = ((field && field.text && field.text.value) || who.name || '').trim();
+    const m = { ...(s.metadata || {}) };
+    if (!m.firstName) { m.firstName = name.split(/\s+/)[0] || ''; m.lastName = name.split(/\s+/).slice(1).join(' '); }
+    if (!m.phone) m.phone = who.phone || '';
+    const email = s.customer_email || who.email || '';
+    const isNew = await addBookingOnce({
+      id: s.id, email, amountPaid: s.amount_total, currency: s.currency,
+      metadata: m, status: 'paid', paidAt: new Date().toISOString()
     });
+    if (!isNew) return res.json({ received: true, duplicate: true });
     console.log('Booking recorded:', s.id);
-    // Two checkout flows, two metadata shapes: event pages and the weekend booking modal.
-    const m = s.metadata || {};
-    let attendees = [];
-    try { attendees = JSON.parse(m.attendees || '[]'); } catch (e) {}
     await sendBookingConfirmation({
-      eventName:   m.eventName || m.weekend,
-      packageName: m.packageName || '',
-      guests:      m.guests || m.travelers,
-      firstName:   m.firstName,
-      lastName:    m.lastName,
-      email:       s.customer_email || (s.customer_details && s.customer_details.email) || m.email,
-      amountTotal: s.amount_total,
-      attendees
+      eventName: m.weekend || m.eventName, packageName: m.packageName, guests: m.travelers || m.guests,
+      checkIn: m.checkIn, checkOut: m.checkOut,
+      firstName: m.firstName, lastName: m.lastName, email, amountTotal: s.amount_total, attendees: []
     });
   }
   res.json({ received: true });
@@ -679,31 +685,20 @@ app.post('/admin/itinerary/item/delete/:dayId/:itemId', requireAdmin, async (req
 
 // ── Stripe Checkout ───────────────────────────────────────────────
 app.post('/api/checkout', async (req, res) => {
-  if (!stripe) return res.status(503).json({ error: 'Stripe not configured — add STRIPE_SECRET_KEY to Railway env vars.' });
-  const { firstName, lastName, email, phone, city, agree } = req.body;
-  const nights = Number(req.body.nights), numTravelers = Number(req.body.guests);
-  if (!email || !firstName) return res.status(400).json({ error: 'Please add your name and email.' });
-  if (!agree) return res.status(400).json({ error: 'Please agree to the booking policy.' });
-  const checkIn = parseCheckIn(req.body.date);
-  if (!checkIn) return res.status(400).json({ error: 'Please choose an upcoming Friday or Saturday.' });
-  // Price comes from the server, never from the browser.
-  const q = quote(nights, numTravelers);
-  if (!q) return res.status(400).json({ error: 'Please choose a valid package.' });
-  const { baseCents, matCents, hstCents, adminCents } = q;
-  const tripId = `weekend-${nights}n-${numTravelers}g`;
-  const weekend = `NorthBound Weekend — ${checkIn}`;
-  const packageName = `${nights} Night · ${numTravelers} Guest`;
-  const packagePrice = baseCents / 100;
-  const siteUrl      = SITE_URL;
+  if (!stripe) return res.status(503).json({ error: 'Booking is unavailable right now. Please email northboundweekends@gmail.com.' });
+  const nights = Number(req.body.nights), guests = Number(req.body.guests);
+  // Price and dates are checked here, never taken from the browser.
+  const q = quote(nights, guests);
+  if (!q) return res.status(400).json({ error: 'Please choose a package again.' });
+  const stay = parseStay(req.body.date, nights);
+  if (!stay) return res.status(400).json({ error: 'Please choose one of the pink dates.' });
 
-  const lineItems = [
-    { price_data: { currency: 'usd', product_data: { name: weekend, description: `${packageName} Package · ${numTravelers} traveler(s) · No refunds` }, unit_amount: baseCents }, quantity: 1 },
-    { price_data: { currency: 'usd', product_data: { name: 'Municipal Accommodation Tax (MAT 6%)' }, unit_amount: matCents }, quantity: 1 },
-    { price_data: { currency: 'usd', product_data: { name: 'HST (13%)' }, unit_amount: hstCents }, quantity: 1 },
-  ];
-  if (adminCents > 0) {
-    lineItems.push({ price_data: { currency: 'usd', product_data: { name: `Admin Fee (group of ${numTravelers})` }, unit_amount: adminCents }, quantity: 1 });
-  }
+  const packageName = `${nights} night${nights > 1 ? 's' : ''} · ${guests} guest${guests > 1 ? 's' : ''}`;
+  const weekend = `Northbound Weekend — ${stay.inLabel}`;
+  const line = (name, cents, description) => ({ price_data: { currency: 'usd', product_data: { name, ...(description && { description }) }, unit_amount: cents }, quantity: 1 });
+  const lineItems = [line(weekend, q.baseCents, `${packageName}, one room at Four Points by Sheraton Windsor Downtown. Check out ${stay.outLabel}.`)];
+  if (q.matCents) lineItems.push(line('Municipal Accommodation Tax (6%)', q.matCents));
+  if (q.hstCents) lineItems.push(line('HST (13%)', q.hstCents));
 
   try {
     const s = await stripe.checkout.sessions.create({
@@ -711,15 +706,21 @@ app.post('/api/checkout', async (req, res) => {
       allow_promotion_codes: true,
       line_items: lineItems,
       mode: 'payment',
-      customer_email: email,
-      metadata: { tripId, checkIn: req.body.date, nights: String(nights), weekend, packageName, packagePrice: String(packagePrice || ''), travelers: String(numTravelers), firstName, lastName, phone, city, baseCents: String(baseCents), matCents: String(matCents), hstCents: String(hstCents), adminCents: String(adminCents) },
-      success_url: `${siteUrl}/booking-success.html?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url:  `${siteUrl}/booking-cancel.html`,
+      phone_number_collection: { enabled: true },
+      custom_fields: [{ key: 'guestname', label: { type: 'custom', custom: 'Lead guest full name' }, type: 'text' }],
+      custom_text: { submit: { message: `All sales are final. Everyone must be 19+ on check-in day with valid ID and border documents. [Booking policy](${SITE_URL}/faq#policy)` } },
+      metadata: {
+        tripId: `weekend-${nights}n-${guests}g`, checkIn: stay.checkIn, checkOut: stay.checkOut, nights: String(nights),
+        weekend, packageName, packagePrice: String(q.baseCents / 100), travelers: String(guests),
+        baseCents: String(q.baseCents), matCents: String(q.matCents), hstCents: String(q.hstCents)
+      },
+      success_url: `${SITE_URL}/booking-success.html?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url:  `${SITE_URL}/packages.html?guests=${guests}`,
     });
     res.json({ url: s.url });
   } catch (err) {
     console.error('Stripe checkout error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Checkout didn’t open. Please try again.' });
   }
 });
 
@@ -796,7 +797,7 @@ app.get('/robots.txt', (req, res) => {
 });
 app.get('/sitemap.xml', (req, res) => {
   const base = 'https://www.northboundweekends.com';
-  const urls = ['/', '/packages', '/included', '/clubs', '/travel', '/faq', '/rep'];
+  const urls = ['/', '/packages', '/included', '/clubs', '/travel', '/rep'];
   res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map(u => `  <url><loc>${base}${u}</loc></url>`).join('\n')}
