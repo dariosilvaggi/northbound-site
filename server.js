@@ -263,13 +263,14 @@ const api = express.Router();
 // Browsers can't send this type cross-site without permission, which blocks forged requests.
 api.use((req, res, next) => req.method === 'GET' || req.is('application/json') ? next() : res.status(415).json({ error: 'JSON only' }));
 api.get('/state', wrap(async (req, res) => {
-  const [inv, bookings, reps] = await Promise.all([store.inventory(), store.allBookings(), store.reps()]);
+  const [inv, bookings, reps, soonest] = await Promise.all([store.inventory(), store.allBookings(), store.reps(), store.soonest()]);
   res.set('Cache-Control', 'no-store').json({
     user: req.session.user, today: todayInWindsor(), testMode: /^sk_test_/.test(process.env.STRIPE_SECRET_KEY || ''), siteUrl: SITE_URL,
-    prices: [1, 2].map(n => [1, 2, 3, 4].map(g => quote(n, g).totalCents)), ...inv, bookings, reps
+    prices: [1, 2].map(n => [1, 2, 3, 4].map(g => quote(n, g).totalCents)), ...inv, bookings, reps, soonest
   });
 }));
 api.post('/rooms', wrap(async (req, res) => { await store.setDefaultRooms(req.body.rooms); res.json({ ok: true }); }));
+api.post('/soonest', wrap(async (req, res) => { await store.setSoonest(req.body.on); res.json({ ok: true }); }));
 api.post('/nights', wrap(async (req, res) => { await store.setNights(req.body.dates, req.body); res.json({ ok: true }); }));
 api.post('/bookings', wrap(async (req, res) => {
   let b = await store.addManual(req.body, req.session.user);

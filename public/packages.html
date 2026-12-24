@@ -159,16 +159,24 @@ let arrival='';
 function stored(box,key){try{return box.getItem(key)||''}catch(e){return ''}}
 let deal=null;
 function track(event,n,g){try{const total=prices[n-1][g-1]*g;window.NBTrack&&NBTrack[event]({id:'weekend-'+n+'n-'+g+'g',weekend:'Northbound Weekend',packageName:n+(n===1?' night · ':' nights · ')+g+(g===1?' guest':' guests'),price:total,value:deal?deal.totalCents/100:total,travelers:g,checkIn:arrival,coupon:deal?deal.code:''})}catch(e){}}
-let carted='';
-function weekendCalendar(nights,onPick){
- const today=todayInWindsor();
- if(!eligible(arrival,nights,today))arrival='';
- const month=dateFor(arrival||today);
+// The first date a guest could book, looking two years ahead.
+function soonestDate(nights,today){
+ const d=dateFor(today);
+ for(let i=0;i<730;i++,d.setUTCDate(d.getUTCDate()+1))if(eligible(iso(d),nights,today))return iso(d);
+ return '';
+}
+let carted='',touched=false,chosen=false; // chosen: the guest picked this date, not us
+// opening: the booking window has just opened, so a date may be chosen for the guest.
+function weekendCalendar(nights,onPick,opening){
+ const today=todayInWindsor(),soonest=rooms?soonestDate(nights,today):'';
+ if(!eligible(arrival,nights,today)||(opening&&!chosen)){arrival='';chosen=false}
+ if(!arrival&&opening&&rooms&&rooms.soonest)arrival=soonest;
+ const month=dateFor(arrival||soonest||today);
  month.setUTCDate(1);
  $('rule').innerHTML='Tap your check-in day.<small>'+(nights===1?'Friday or Saturday.':'Fridays only.')+' We set your check-out.</small>';
  function summary(){
   $('purchase').disabled=!arrival;
-  if(!arrival){$('departure').textContent='Select a pink date to continue.';return}
+  if(!arrival){$('departure').textContent=rooms&&!soonest?'No dates are open to book right now. Please check back soon.':'Select a pink date to continue.';return}
   const end=dateFor(arrival);
   end.setUTCDate(end.getUTCDate()+nights);
   $('departure').textContent='Check in '+pretty(dateFor(arrival))+' · Check out '+pretty(end);
@@ -199,7 +207,7 @@ function weekendCalendar(nights,onPick){
    button.dataset.name=d.toLocaleDateString('en-CA',{dateStyle:'full',timeZone:'UTC'});
    button.onclick=()=>{
     if(!eligible(value,nights,todayInWindsor()))return;
-    arrival=value;
+    arrival=value;touched=chosen=true;
     markStay();
     summary();
     if(onPick)onPick();
@@ -211,7 +219,7 @@ function weekendCalendar(nights,onPick){
  }
  function move(delta){
   month.setUTCMonth(month.getUTCMonth()+delta);
-  arrival='';
+  arrival='';touched=true;chosen=false;
   renderMonth();
  }
  $('earlier').onclick=()=>move(-1);
@@ -260,14 +268,15 @@ function selectGuests(g){
  applyPromo();
  $('days').innerHTML='<li><b>Day 1 · Check in and head out</b>Drop your bags at the hotel and use your pass at participating downtown clubs.</li>'+(n===2?'<li><b>Day 2 · A second night out</b>Start with breakfast, spend the afternoon downtown and head back out for a second night of club access.</li>':'')+'<li><b>Day '+(n+1)+' · Breakfast and checkout</b>Meet up for breakfast at the hotel before heading home.</li>';
  const picked=()=>{if(carted!==name){carted=name;track('addToCart',n,g)}};
- carted='';
- weekendCalendar(n,picked);
- loadRooms().then(()=>{if($('title').textContent===name)weekendCalendar(n,picked)});
+ carted='';touched=false;
+ weekendCalendar(n,picked,true);
+ loadRooms().then(()=>{if($('title').textContent===name&&(!touched||arrival))weekendCalendar(n,picked,!touched)});
  $('request').onsubmit=e=>{
    e.preventDefault();
    if(!eligible(arrival,n,todayInWindsor())){weekendCalendar(n,picked);return}
    const button=$('purchase'),note=$('email-note'),label=button.textContent;
    button.disabled=true;button.textContent='Opening secure checkout…';
+   picked();
    track('beginCheckout',n,g);
    fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:arrival,nights:n,guests:g,rep:stored(localStorage,'nb_rep'),promo:$('promo').value.trim(),previousHold:stored(sessionStorage,'nb_hold')})})
     .then(r=>r.json())
