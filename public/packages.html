@@ -74,6 +74,8 @@ main{max-width:1050px}
 #dates button[data-stay=out]{background:none;color:#ffd2ef;border:2px dashed #ff91dd;padding-bottom:12px}
 #dates button[data-stay=in]::after,#dates button[data-stay=out]::after{position:absolute;left:0;right:0;bottom:3px;font-size:10px;line-height:1;font-weight:700;text-align:center}
 #dates button[data-stay=in]::after{content:"IN"}#dates button[data-stay=out]::after{content:"OUT"}
+#first{display:inline-block;margin:12px 0 0;padding:3px 10px;border-radius:20px;background:#8ff0b526;color:#8ff0b5;font-size:13px;font-weight:700}#first[hidden]{display:none}#first+#departure{margin-top:8px!important}#first[hidden]+#departure{margin-top:12px!important}
+.soon{display:block;min-height:1.4em;padding:0 var(--pad) 14px;font-size:14px;line-height:1.4;font-weight:700;color:#8ff0b5}@media(max-width:600px){.soon{font-size:12px;min-height:2.8em;padding-bottom:10px}}
 #request #departure{margin:12px 0;color:#ff9cdd;line-height:1.4;font-weight:700}
 #request #purchase:disabled{opacity:.5;cursor:default;box-shadow:none}
 #request #email-note{margin:10px 0 12px}
@@ -114,6 +116,7 @@ main{max-width:1050px}
 <div class="month-nav"><button type="button" id="earlier" aria-label="Previous month">‹</button><strong id="month" aria-live="polite"></strong><button type="button" id="later" aria-label="Next month">›</button></div>
 <div class="weekdays" aria-hidden="true"><span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span></div>
 <div id="dates"></div></div>
+<p id="first" hidden>First available date</p>
 <p id="departure" aria-live="polite"></p>
 <div id="promo-row"><label for="promo">Promo code</label><div><input id="promo" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" aria-describedby="promo-note"><button type="button" id="promo-apply">Apply</button></div><p id="promo-note" role="status"></p></div>
 <p class="note" id="email-note">You’ll enter your details and pay securely with Stripe. All sales are final.</p>
@@ -153,7 +156,7 @@ function hasRoom(value,nights){
  for(let i=0;i<nights;i++){const k=iso(d);if(!(k in rooms.exceptions?rooms.exceptions[k]:rooms.open))return false;d.setUTCDate(d.getUTCDate()+1)}
  return true;
 }
-const loadRooms=()=>fetch('/api/availability').then(r=>r.ok?r.json():null).then(r=>{if(r)rooms=r}).catch(()=>{});
+const loadRooms=()=>fetch('/api/availability').then(r=>r.ok?r.json():null).then(r=>{if(r){rooms=r;showSoonest()}}).catch(()=>{});
 loadRooms();
 let arrival='';
 function stored(box,key){try{return box.getItem(key)||''}catch(e){return ''}}
@@ -164,6 +167,15 @@ function soonestDate(nights,today){
  const d=dateFor(today);
  for(let i=0;i<730;i++,d.setUTCDate(d.getUTCDate()+1))if(eligible(iso(d),nights,today))return iso(d);
  return '';
+}
+// "First available" on each package card, once we know which nights have rooms.
+function showSoonest(){
+ if(!rooms)return;
+ const today=todayInWindsor();
+ for(const el of document.querySelectorAll('.soon')){
+  const first=soonestDate(+el.dataset.nights,today);
+  el.textContent=!first?'No dates open right now':rooms.soonest?'First available: '+pretty(dateFor(first))+(first.slice(0,4)===today.slice(0,4)?'':', '+first.slice(0,4)):'';
+ }
 }
 let carted='',touched=false,chosen=false; // chosen: the guest picked this date, not us
 // opening: the booking window has just opened, so a date may be chosen for the guest.
@@ -176,9 +188,10 @@ function weekendCalendar(nights,onPick,opening){
  $('rule').innerHTML='Tap your check-in day.<small>'+(nights===1?'Friday or Saturday.':'Fridays only.')+' We set your check-out.</small>';
  function summary(){
   $('purchase').disabled=!arrival;
-  if(!arrival){$('departure').textContent=rooms&&!soonest?'No dates are open to book right now. Please check back soon.':'Select a pink date to continue.';return}
+  if(!arrival){$('first').hidden=true;$('departure').textContent=rooms&&!soonest?'No dates are open to book right now. Please check back soon.':'Select a pink date to continue.';return}
   const end=dateFor(arrival);
   end.setUTCDate(end.getUTCDate()+nights);
+  $('first').hidden=!(rooms&&rooms.soonest&&arrival===soonest);
   $('departure').textContent='Check in '+pretty(dateFor(arrival))+' · Check out '+pretty(end);
  }
  // Shows the whole stay on the calendar: check-in, any night between, and check-out.
@@ -235,7 +248,7 @@ function selectGuests(g){
  const stay=n===1?'1 night':'2 nights',room=g+(g===1?' guest':' guests'),name=stay+' · '+room;
  const btn=document.createElement('button');
  btn.className='pass';btn.setAttribute('aria-haspopup','dialog');
- btn.innerHTML='<span class="pic"><img alt="" src="media/'+img+'.jpg" class="'+img+'"><span class="nights">'+stay+'</span></span><span class="guests">'+room+' per room</span><span class="cost"><span class="price">$'+p+'</span><span class="unit">USD / person</span></span><span class="subtotal">$' + (p*g) + ' USD total</span><span class="bottom book-card">BOOK NOW</span>';
+ btn.innerHTML='<span class="pic"><img alt="" src="media/'+img+'.jpg" class="'+img+'"><span class="nights">'+stay+'</span></span><span class="guests">'+room+' per room</span><span class="cost"><span class="price">$'+p+'</span><span class="unit">USD / person</span></span><span class="subtotal">$' + (p*g) + ' USD total</span><span class="soon" data-nights="'+n+'"></span><span class="bottom book-card">BOOK NOW</span>';
  btn.onclick=()=>{
  $('title').textContent=name;
  const money=c=>'$'+(c/100).toFixed(c%100?2:0)+' USD';
@@ -287,6 +300,7 @@ function selectGuests(g){
  };
  $('packages').append(btn);
 }
+ showSoonest();
 }
 options.forEach((b,i)=>b.onclick=()=>selectGuests(i+1));
 selectGuests(roomSize);
