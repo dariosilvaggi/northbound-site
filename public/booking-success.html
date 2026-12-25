@@ -12,13 +12,25 @@
 <script src="/tracking.js"></script>
 </head>
 <body class="inner">
-<header class="head"><a href="/" aria-label="NorthBound Weekends home"><img src="/logo-sm.webp" width="288" height="400" alt="NorthBound Weekends"></a><div class="head-r"><nav aria-label="Main"><a href="/">Home</a><a href="/clubs">Clubs</a><a href="/travel">Travel</a><a href="/rep">Become a Rep</a></nav><div class="tag1">ONE BORDER. <span class="pink">ONE WILD NIGHT.</span></div><div class="tag2">WINDSOR CANADA</div></div></header><main class="wrap done"><span class="eyebrow">Payment received</span><h1>You&rsquo;re <span class="pink">booked.</span></h1><p class="lede">We&rsquo;re emailing your booking details now. If you don&rsquo;t see them in a few minutes, check your spam folder.</p><p>Everyone needs to be 19+, with valid government-issued ID and documents to cross the border.</p><a class="btn" href="/travel">Get ready to cross</a></main><footer class="foot"><nav aria-label="Footer"><a href="/packages">Packages</a><a href="/included">What&rsquo;s included</a><a href="/clubs">Clubs</a><a href="/travel">Travel</a><a href="/faq">FAQ</a><a href="/faq#policy">Booking policy</a><a href="/rep">Become a Rep</a></nav><p><a href="tel:+15197968882">1-519-796-8882</a> &nbsp; <a href="mailto:northboundweekends@gmail.com">northboundweekends@gmail.com</a></p><p>&copy; 2026 NorthBound Weekends. 19+ nightlife. Bring valid ID.</p></footer><script>(function(){
-  var id=window.NBTrack&&NBTrack.sessionId;
-  if(!id)return;
-  fetch('/api/checkout-session?session_id='+encodeURIComponent(id))
-    .then(function(r){return r.ok?r.json():null;})
-    .then(function(d){if(d&&d.transaction_id)window.NBTrack.purchase(d);})
-    .catch(function(){});
+<header class="head"><a href="/" aria-label="NorthBound Weekends home"><img src="/logo-sm.webp" width="288" height="400" alt="NorthBound Weekends"></a><div class="head-r"><nav aria-label="Main"><a href="/">Home</a><a href="/clubs">Clubs</a><a href="/travel">Travel</a><a href="/rep">Become a Rep</a></nav><div class="tag1">ONE BORDER. <span class="pink">ONE WILD NIGHT.</span></div><div class="tag2">WINDSOR CANADA</div></div></header><main class="wrap done"><span class="eyebrow" id="eyebrow">Booking confirmed</span><h1 id="head">You&rsquo;re <span class="pink">booked.</span></h1><p class="lede" id="lede">We&rsquo;re emailing your booking details now. If you don&rsquo;t see them in a few minutes, check your spam folder.</p><dl id="stay" hidden></dl><p>Everyone needs to be 19+, with valid government-issued ID and documents to cross the border.</p><a class="btn" href="/travel">Get ready to cross</a></main><footer class="foot"><nav aria-label="Footer"><a href="/packages">Packages</a><a href="/included">What&rsquo;s included</a><a href="/clubs">Clubs</a><a href="/travel">Travel</a><a href="/faq">FAQ</a><a href="/faq#policy">Booking policy</a><a href="/rep">Become a Rep</a></nav><p><a href="tel:+15197968882">1-519-796-8882</a> &nbsp; <a href="mailto:northboundweekends@gmail.com">northboundweekends@gmail.com</a></p><p>&copy; 2026 NorthBound Weekends. 19+ nightlife. Bring valid ID.</p></footer><script>(function(){
+  var $=function(i){return document.getElementById(i)},id=window.NBTrack&&NBTrack.sessionId;
+  if(!id){
+    // Opened without a booking, for example from a bookmark.
+    if(window.NBTrack){$('eyebrow').textContent='Your booking';$('head').textContent='Check your email.';$('lede').textContent='Your booking details are in your confirmation email. If you haven’t booked yet, choose a package to get started.'}
+    return;
+  }
+  var day=function(v){return new Date(v+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric',timeZone:'UTC'})};
+  function show(d){
+    var rows=[['Check in',d.checkIn&&day(d.checkIn)],['Check out',d.checkOut&&day(d.checkOut)],['Package',d.packageName],['Hotel','Four Points by Sheraton Windsor Downtown'],['Promo code',d.coupon],['Total paid','$'+(+d.value).toFixed(2)+' '+d.currency]];
+    rows.forEach(function(r){if(!r[1])return;var t=document.createElement('dt'),v=document.createElement('dd');t.textContent=r[0];v.textContent=r[1];$('stay').append(t,v)});
+    $('stay').hidden=false;
+  }
+  (function look(left){
+    fetch('/api/checkout-session?session_id='+encodeURIComponent(id))
+      .then(function(r){if(!r.ok)throw 0;return r.json()})
+      .then(function(d){window.NBTrack.purchase(d);show(d)})
+      .catch(function(){if(left)setTimeout(function(){look(left-1)},2000)});
+  })(3);
 })();
 </script>
 </body>

@@ -4,7 +4,10 @@
  *   view_item / ViewContent            a package is opened         packages.html
  *   add_to_cart / AddToCart            a date is picked            packages.html
  *   begin_checkout / InitiateCheckout  Continue to payment         packages.html
- *   purchase / Purchase                back from Stripe, paid      booking-success.html
+ *   add_payment_info / AddPaymentInfo  payment details accepted    booking-success.html
+ *   purchase / Purchase                booking completed           booking-success.html
+ * Card, Apple Pay and Google Pay are entered on Stripe's page, where our scripts can't run, so
+ * add_payment_info is sent when the guest comes back. Free bookings ask for no payment details.
  * Also: checkout_error (checkout refused or failed) and generate_lead / Lead (rep application).
  */
 (function (w, d) {
@@ -19,7 +22,11 @@
 
   // Take the Stripe session ID out of the address before Google or Meta can read it.
   var sid = /[?&]session_id=(cs_(?:test|live)_[A-Za-z0-9]+)/.exec(w.location.search);
-  if (sid) try { w.history.replaceState(null, '', w.location.pathname); } catch (e) {}
+  sid = sid ? sid[1] : '';
+  try {
+    if (sid) { w.sessionStorage.setItem('nb_sid', sid); w.history.replaceState(null, '', w.location.pathname); }
+    else if (/^\/booking-success/.test(w.location.pathname)) sid = w.sessionStorage.getItem('nb_sid') || ''; // page refreshed
+  } catch (e) {}
 
   // ── GA4 ─────────────────────────────────────────────────────────
   // Coming back from Stripe is the same visit, so Stripe must not take credit for the sale.
@@ -66,19 +73,20 @@
   }
 
   w.NBTrack = {
-    sessionId: sid ? sid[1] : '',
+    sessionId: sid,
     viewItem: function (sel) { ga('view_item', sel); fb('ViewContent', sel); },
     addToCart: function (sel) { ga('add_to_cart', sel); fb('AddToCart', sel); },
     beginCheckout: function (sel) { ga('begin_checkout', sel); fb('InitiateCheckout', sel); },
     checkoutError: function (reason) { w.gtag('event', 'checkout_error', { reason: String(reason || 'unknown').slice(0, 100) }); },
     repApplied: function () { w.gtag('event', 'generate_lead', { lead_source: 'rep_application' }); w.fbq('track', 'Lead', { content_name: 'Rep application' }); },
 
-    // Once per paid Stripe session. Free and test bookings are left out so sales reports stay true.
+    // Once per completed booking, with what the guest really paid (0 when a promo code made it free).
     purchase: function (data) {
-      if (!data.livemode || !(data.value > 0)) return;
+      if (!data.livemode) return;
       var key = 'nb_purchase_' + data.transaction_id;
       try { if (w.localStorage.getItem(key)) return; } catch (e) {}
       var sel = { id: data.id, packageName: data.packageName, price: data.packagePrice, value: data.value, travelers: data.travelers, checkIn: data.checkIn, coupon: data.coupon };
+      if (data.value > 0) { ga('add_payment_info', sel, { payment_type: 'stripe' }); fb('AddPaymentInfo', sel, 'api_' + data.transaction_id); }
       ga('purchase', sel, { transaction_id: data.transaction_id, tax: num(data.tax), currency: data.currency || CURRENCY });
       fb('Purchase', sel, data.transaction_id);
       try { w.localStorage.setItem(key, '1'); } catch (e) {}

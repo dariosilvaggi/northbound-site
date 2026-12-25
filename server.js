@@ -218,6 +218,7 @@ app.get('/api/checkout-session', async (req, res) => {
       packagePrice: (+m.baseCents || 0) / 100,
       travelers:    parseInt(m.travelers, 10) || 1,
       checkIn:      m.checkIn || '',
+      checkOut:     m.checkOut || '',
       coupon:       m.promo || '',
       livemode:     !!s.livemode
     });

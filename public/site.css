@@ -192,6 +192,7 @@ dialog h2{font-size:36px;font-weight:900;letter-spacing:-.05em;line-height:1.1;m
 .fine{font-size:14px;color:var(--dim);margin-top:12px}
 
 .done{max-width:640px;margin:0 auto;text-align:center;padding-top:90px}
+#stay{display:grid;grid-template-columns:auto 1fr;gap:10px 22px;max-width:480px;margin:26px auto;padding:20px 22px;border:1px solid #ffffff2e;border-radius:14px;background:#1a1026;text-align:left}#stay[hidden]{display:none}#stay dt{color:#c9c0d6}#stay dd{margin:0;font-weight:700}
 .done .btn{max-width:380px;margin:30px auto 0}.done p{margin:0 auto 14px}
 
 @media(max-width:700px){
