@@ -4,10 +4,10 @@
  *   view_item / ViewContent            a package is opened         packages.html
  *   add_to_cart / AddToCart            a date is picked            packages.html
  *   begin_checkout / InitiateCheckout  Continue to payment         packages.html
- *   add_payment_info / AddPaymentInfo  payment details accepted    booking-success.html
+ *   add_payment_info / AddPaymentInfo  payment details entered     pay.html
  *   purchase / Purchase                booking completed           booking-success.html
- * Card, Apple Pay and Google Pay are entered on Stripe's page, where our scripts can't run, so
- * add_payment_info is sent when the guest comes back. Free bookings ask for no payment details.
+ * When a guest pays on Stripe's own page our scripts can't run there, so add_payment_info is sent
+ * when they come back instead. Free bookings ask for no payment details.
  * Also: checkout_error (checkout refused or failed) and generate_lead / Lead (rep application).
  */
 (function (w, d) {
@@ -18,6 +18,7 @@
   try { var rep = /[?&]rep=([A-Za-z0-9]{2,20})/.exec(w.location.search); if (rep) w.localStorage.setItem('nb_rep', rep[1].toUpperCase()); } catch (e) {}
 
   // Promo links look like /?promo=CODE. The packages page fills the code in for this visit.
+  try { if (/[?&]pay=site\b/.test(w.location.search)) w.sessionStorage.setItem('nb_pay', 'site'); } catch (e) {} // tests our payment page before it's on for everyone
   try { var promo = /[?&]promo=([A-Za-z0-9_-]{2,40})/.exec(w.location.search); if (promo) w.sessionStorage.setItem('nb_promo', promo[1].toUpperCase()); } catch (e) {}
 
   // Take the Stripe session ID out of the address before Google or Meta can read it.
@@ -76,6 +77,12 @@
     sessionId: sid,
     viewItem: function (sel) { ga('view_item', sel); fb('ViewContent', sel); },
     addToCart: function (sel) { ga('add_to_cart', sel); fb('AddToCart', sel); },
+    // Once per Stripe session, the moment card details are complete or a wallet button is used.
+    addPaymentInfo: function (sel, session, type) {
+      var key = 'nb_payinfo_' + session;
+      try { if (w.localStorage.getItem(key)) return; w.localStorage.setItem(key, '1'); } catch (e) {}
+      ga('add_payment_info', sel, { payment_type: type || 'card' }); fb('AddPaymentInfo', sel, 'api_' + session);
+    },
     beginCheckout: function (sel) { ga('begin_checkout', sel); fb('InitiateCheckout', sel); },
     checkoutError: function (reason) { w.gtag('event', 'checkout_error', { reason: String(reason || 'unknown').slice(0, 100) }); },
     repApplied: function () { w.gtag('event', 'generate_lead', { lead_source: 'rep_application' }); w.fbq('track', 'Lead', { content_name: 'Rep application' }); },
@@ -86,7 +93,7 @@
       var key = 'nb_purchase_' + data.transaction_id;
       try { if (w.localStorage.getItem(key)) return; } catch (e) {}
       var sel = { id: data.id, packageName: data.packageName, price: data.packagePrice, value: data.value, travelers: data.travelers, checkIn: data.checkIn, coupon: data.coupon };
-      if (data.value > 0) { ga('add_payment_info', sel, { payment_type: 'stripe' }); fb('AddPaymentInfo', sel, 'api_' + data.transaction_id); }
+      if (data.value > 0) w.NBTrack.addPaymentInfo(sel, data.transaction_id, 'stripe');
       ga('purchase', sel, { transaction_id: data.transaction_id, tax: num(data.tax), currency: data.currency || CURRENCY });
       fb('Purchase', sel, data.transaction_id);
       try { w.localStorage.setItem(key, '1'); } catch (e) {}

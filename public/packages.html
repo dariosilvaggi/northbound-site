@@ -291,9 +291,9 @@ function selectGuests(g){
    button.disabled=true;button.textContent='Opening secure checkout…';
    picked();
    track('beginCheckout',n,g);
-   fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:arrival,nights:n,guests:g,rep:stored(localStorage,'nb_rep'),promo:$('promo').value.trim(),previousHold:stored(sessionStorage,'nb_hold')})})
+   fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:arrival,nights:n,guests:g,rep:stored(localStorage,'nb_rep'),promo:$('promo').value.trim(),pay:stored(sessionStorage,'nb_pay'),previousHold:stored(sessionStorage,'nb_hold')})})
     .then(r=>r.json())
-    .then(r=>{if(!r.url){loadRooms().then(()=>weekendCalendar(n,picked));throw new Error(r.error)}try{sessionStorage.setItem('nb_hold',r.hold)}catch(e){}location.href=r.url})
+    .then(r=>{if(r.pay){try{sessionStorage.setItem('nb_hold',r.hold);sessionStorage.setItem('nb_order',JSON.stringify(r.pay));location.href='/pay.html';return}catch(e){throw new Error('Your browser is blocking checkout. Turn off private browsing and try again.')}}if(!r.url){loadRooms().then(()=>weekendCalendar(n,picked));throw new Error(r.error)}try{sessionStorage.setItem('nb_hold',r.hold)}catch(e){}location.href=r.url})
     .catch(error=>{window.NBTrack&&NBTrack.checkoutError(error.message);note.textContent=error.message&&!/fetch|JSON|token/i.test(error.message)?error.message:'Checkout didn’t open. Please try again.';button.disabled=false;button.textContent=label});
  };
  modal.showModal();modal.scrollTop=0;track('viewItem',n,g);

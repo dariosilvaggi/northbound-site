@@ -19,16 +19,18 @@
     if(window.NBTrack){$('eyebrow').textContent='Your booking';$('head').textContent='Check your email.';$('lede').textContent='Your booking details are in your confirmation email. If you haven’t booked yet, choose a package to get started.'}
     return;
   }
+  try{sessionStorage.removeItem('nb_order')}catch(e){}
   var day=function(v){return new Date(v+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric',timeZone:'UTC'})};
   function show(d){
     var rows=[['Check in',d.checkIn&&day(d.checkIn)],['Check out',d.checkOut&&day(d.checkOut)],['Package',d.packageName],['Hotel','Four Points by Sheraton Windsor Downtown'],['Promo code',d.coupon],['Total paid','$'+(+d.value).toFixed(2)+' '+d.currency]];
     rows.forEach(function(r){if(!r[1])return;var t=document.createElement('dt'),v=document.createElement('dd');t.textContent=r[0];v.textContent=r[1];$('stay').append(t,v)});
     $('stay').hidden=false;
   }
+  function unpaid(){$('eyebrow').textContent='Not booked yet';$('head').textContent='Payment didn’t go through.';$('lede').textContent='You haven’t been charged. Please choose your package and try again.';var b=document.querySelector('.done .btn');b.href='/packages';b.textContent='Try again'}
   (function look(left){
     fetch('/api/checkout-session?session_id='+encodeURIComponent(id))
-      .then(function(r){if(!r.ok)throw 0;return r.json()})
-      .then(function(d){window.NBTrack.purchase(d);show(d)})
+      .then(function(r){if(r.status===402)return unpaid();if(!r.ok)throw 0;return r.json()})
+      .then(function(d){if(!d)return;window.NBTrack.purchase(d);show(d)})
       .catch(function(){if(left)setTimeout(function(){look(left-1)},2000)});
   })(3);
 })();

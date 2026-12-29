@@ -16,6 +16,21 @@ const promos = require('./lib/promo');
 const PORT = process.env.PORT || 3000;
 const stripe = process.env.STRIPE_SECRET_KEY ? Stripe(process.env.STRIPE_SECRET_KEY) : null;
 const promo = stripe ? promos.create(stripe) : null;
+// The publishable key must match the secret key's mode, or the payment page stays off.
+const mode = k => (/^[a-z]+_(live|test)_/.exec(k || '') || [])[1];
+const PAY_KEY = mode(process.env.STRIPE_PUBLISHABLE_KEY) && mode(process.env.STRIPE_PUBLISHABLE_KEY) === mode(process.env.STRIPE_SECRET_KEY) ? process.env.STRIPE_PUBLISHABLE_KEY : '';
+const PAY_API = '2026-12-16.endive'; // matches the Stripe.js version in public/pay.html
+
+// Apple Pay and Google Pay only appear on domains registered with Stripe. Done once.
+let wallets;
+function registerWallets() {
+  wallets = wallets || (async () => {
+    const domain_name = new URL(SITE_URL).hostname;
+    const found = (await stripe.paymentMethodDomains.list({ domain_name })).data[0];
+    if (!found) await stripe.paymentMethodDomains.create({ domain_name });
+    else if (!found.enabled) console.error('Apple Pay is switched off for', domain_name, 'in Stripe.');
+  })().catch(e => { wallets = null; console.error('Apple Pay domain not registered:', e.message); });
+}
 const pool = process.env.DATABASE_URL
   ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.PGSSLMODE === 'disable' ? false : { rejectUnauthorized: false } })
   : null;
@@ -81,23 +96,26 @@ app.post('/api/webhook/stripe', express.raw({ type: 'application/json' }), wrap(
 const pageScripts = ['public', 'admin'].flatMap(dir => fs.readdirSync(path.join(__dirname, dir)).filter(f => f.endsWith('.html')).flatMap(f =>
   [...fs.readFileSync(path.join(__dirname, dir, f), 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${crypto.createHash('sha256').update(m[1].replace(/\r\n?/g, '\n')).digest('base64')}'`)));
 
-app.use(helmet({
+const secure = pay => helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc:           ["'self'"],
-      scriptSrc:            ["'self'", ...new Set(pageScripts), 'www.googletagmanager.com', 'connect.facebook.net'],
+      scriptSrc:            ["'self'", ...new Set(pageScripts), 'www.googletagmanager.com', 'connect.facebook.net', ...(pay ? ['js.stripe.com', '*.js.stripe.com'] : [])],
       styleSrc:             ["'self'", "'unsafe-inline'", 'fonts.googleapis.com'],
       fontSrc:              ["'self'", 'fonts.gstatic.com'],
       imgSrc:               ["'self'", 'data:', 'https:'],
       connectSrc:           ["'self'", 'api.stripe.com', 'www.googletagmanager.com', '*.google-analytics.com', '*.analytics.google.com', '*.g.doubleclick.net', 'www.facebook.com', 'connect.facebook.net'],
-      frameSrc:             ['js.stripe.com', 'hooks.stripe.com'],
+      frameSrc:             pay ? ['js.stripe.com', '*.js.stripe.com', 'hooks.stripe.com'] : ["'none'"],
       upgradeInsecureRequests: [],
         formAction: ["'self'", "https://checkout.stripe.com"],
     },
   },
   hsts:           { maxAge: 31536000, includeSubDomains: true, preload: true },
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
-}));
+});
+// Only the payment page may load Stripe's card form.
+const secureSite = secure(false), securePay = secure(true);
+app.use((req, res, next) => (/^\/pay(\.html)?\/?$/.test(req.path) ? securePay : secureSite)(req, res, next));
 
 const limit = (max, extra) => rateLimit({ windowMs: 15 * 60 * 1000, max, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many tries. Please wait a few minutes.' }, ...extra });
 app.use('/api/', limit(300));
@@ -161,22 +179,48 @@ app.post('/api/checkout', needStore, wrap(async (req, res) => {
   if (q.matCents) lineItems.push(line('Municipal Accommodation Tax (6%)', q.matCents));
   if (q.hstCents) lineItems.push(line('HST (13%)', q.hstCents));
 
+  const metadata = {
+    tripId: `weekend-${nights}n-${guests}g`, holdId, rep: await store.activeRep(req.body.rep),
+    checkIn: stay.checkIn, checkOut: stay.checkOut, nights: String(nights), promo: deal ? deal.code : '',
+    weekend, packageName, packagePrice: String(q.baseCents / 100), travelers: String(guests),
+    baseCents: String(q.baseCents), matCents: String(q.matCents), hstCents: String(q.hstCents)
+  };
+  const expires_at = Math.floor(Date.now() / 1000) + 31 * 60; // the held room is released after this
+  const dueCents = deal ? deal.totalCents : q.totalCents;
+
+  // Our own payment page, when it's on or being tested. Free bookings need no card, and any
+  // problem here falls through to Stripe's page, so a guest can always pay.
+  if (dueCents > 0 && PAY_KEY && !req.body.hosted && (req.body.pay === 'site' || await store.onsitePay())) {
+    try {
+      registerWallets();
+      const s = await stripe.checkout.sessions.create({
+        ui_mode: 'elements', mode: 'payment', line_items: lineItems, expires_at, metadata,
+        allowed_payment_method_types: ['card'], // includes Apple Pay and Google Pay
+        adaptive_pricing: { enabled: false },
+        phone_number_collection: { enabled: true },
+        ...(deal && { discounts: [{ promotion_code: deal.id }] }),
+        return_url: `${SITE_URL}/booking-success.html?session_id={CHECKOUT_SESSION_ID}`
+      }, { apiVersion: PAY_API });
+      if (!s.client_secret) throw new Error('No client secret returned');
+      await store.attachSession(holdId, s.id);
+      return res.json({ pay: {
+        key: PAY_KEY, secret: s.client_secret, session: s.id, hold: holdId, expiresAt: expires_at, dueCents, fullCents: q.totalCents,
+        checkIn: stay.checkIn, checkOut: stay.checkOut, nights, guests, packageName, promo: metadata.promo, promoLabel: deal ? deal.label : '', rep: metadata.rep
+      }, hold: holdId });
+    } catch (err) { console.error('On-site payment unavailable, using Stripe’s page:', err.message); }
+  }
+
   try {
     const s = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
       ...(deal ? { discounts: [{ promotion_code: deal.id }] } : { allow_promotion_codes: true }),
       line_items: lineItems,
       mode: 'payment',
-      expires_at: Math.floor(Date.now() / 1000) + 31 * 60, // the held room is released after this
+      expires_at,
       phone_number_collection: { enabled: true },
       custom_fields: [{ key: 'guestname', label: { type: 'custom', custom: 'Lead guest full name' }, type: 'text' }],
       custom_text: { submit: { message: `All sales are final. Everyone must be 19+ on check-in day with valid ID and border documents. [Booking policy](${SITE_URL}/faq#policy)` } },
-      metadata: {
-        tripId: `weekend-${nights}n-${guests}g`, holdId, rep: await store.activeRep(req.body.rep),
-        checkIn: stay.checkIn, checkOut: stay.checkOut, nights: String(nights), promo: deal ? deal.code : '',
-        weekend, packageName, packagePrice: String(q.baseCents / 100), travelers: String(guests),
-        baseCents: String(q.baseCents), matCents: String(q.matCents), hstCents: String(q.hstCents)
-      },
+      metadata,
       success_url: `${SITE_URL}/booking-success.html?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${SITE_URL}/checkout-cancelled?hold=${holdId}&guests=${guests}`
     });
@@ -187,6 +231,14 @@ app.post('/api/checkout', needStore, wrap(async (req, res) => {
     console.error('Stripe checkout error:', err.message);
     res.status(502).json({ error: 'Checkout didn’t open. Please try again.' });
   }
+}));
+
+// The lead guest's name from our payment page, kept with their held room until they've paid.
+app.post('/api/guest', needStore, wrap(async (req, res) => {
+  const name = String(req.body.name || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!/^[0-9a-f-]{36}$/.test(String(req.body.hold)) || !name) return res.status(400).json({ error: 'Please enter the lead guest’s name.' });
+  await store.nameGuest(req.body.hold, name);
+  res.json({ ok: true });
 }));
 
 app.get('/checkout-cancelled', wrap(async (req, res) => {
@@ -264,13 +316,14 @@ const api = express.Router();
 // Browsers can't send this type cross-site without permission, which blocks forged requests.
 api.use((req, res, next) => req.method === 'GET' || req.is('application/json') ? next() : res.status(415).json({ error: 'JSON only' }));
 api.get('/state', wrap(async (req, res) => {
-  const [inv, bookings, reps, soonest] = await Promise.all([store.inventory(), store.allBookings(), store.reps(), store.soonest()]);
+  const [inv, bookings, reps, soonest, onsitePay] = await Promise.all([store.inventory(), store.allBookings(), store.reps(), store.soonest(), store.onsitePay()]);
   res.set('Cache-Control', 'no-store').json({
     user: req.session.user, today: todayInWindsor(), testMode: /^sk_test_/.test(process.env.STRIPE_SECRET_KEY || ''), siteUrl: SITE_URL,
-    prices: [1, 2].map(n => [1, 2, 3, 4].map(g => quote(n, g).totalCents)), ...inv, bookings, reps, soonest
+    prices: [1, 2].map(n => [1, 2, 3, 4].map(g => quote(n, g).totalCents)), ...inv, bookings, reps, soonest, onsitePay, canPayOnsite: !!PAY_KEY
   });
 }));
 api.post('/rooms', wrap(async (req, res) => { await store.setDefaultRooms(req.body.rooms); res.json({ ok: true }); }));
+api.post('/onsite-pay', wrap(async (req, res) => { await store.setOnsitePay(req.body.on); res.json({ ok: true }); }));
 api.post('/soonest', wrap(async (req, res) => { await store.setSoonest(req.body.on); res.json({ ok: true }); }));
 api.post('/nights', wrap(async (req, res) => { await store.setNights(req.body.dates, req.body); res.json({ ok: true }); }));
 api.post('/bookings', wrap(async (req, res) => {

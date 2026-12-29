@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Secure payment | NorthBound Weekends</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b0714">
+<link rel="icon" href="/logo-sm.webp">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Permanent+Marker&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<style>
+.pay{max-width:980px;margin:0 auto;padding-top:34px;padding-bottom:70px}.pay h1{font-size:clamp(34px,5vw,54px);margin:6px 0 22px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:34px;align-items:start}
+.pay form{display:grid;gap:16px}.pay h2{font-size:20px;margin:8px 0 0}
+.pay label{display:block;font-weight:700;font-size:15px}.pay label input{display:block;width:100%;min-height:50px;margin-top:6px;padding:10px 14px;border-radius:9px;border:1px solid #6d5f7d;background:#0d0817;color:#fff;font:inherit;font-weight:400;font-size:16px}
+.pay input:focus-visible{outline:3px solid #ff64ce80;border-color:#ff64ce}.pay small{color:#c9c0d6}
+.or{display:flex;align-items:center;gap:12px;color:#c9c0d6;font-size:14px}.or::before,.or::after{content:"";flex:1;height:1px;background:#ffffff2e}.or[hidden],#wallets[hidden]{display:none}
+#err{margin:0;padding:12px 14px;border:1px solid #ff9aa9;border-radius:9px;color:#ffc2cb;font-weight:700}#err[hidden]{display:none}
+.sum{padding:20px;border:1px solid #ffffff2e;border-radius:14px;background:#1a1026}.sum h2{margin:0 0 12px}.sum dl{display:grid;grid-template-columns:auto 1fr;gap:9px 16px;margin:0}.sum dt{color:#c9c0d6}.sum dd{margin:0;text-align:right;font-weight:700}
+.sum .due{display:flex;justify-content:space-between;align-items:baseline;margin:16px 0 0;padding-top:14px;border-top:1px dashed #ffffff40;font-weight:700}.sum .due b{font-size:26px;color:#ff79d9}.sum p{margin:14px 0 0;font-size:14px;color:#c9c0d6}
+.alt{background:none;border:0;padding:8px 0;color:#ff95df;font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer;text-align:left}
+@media(max-width:800px){.cols{grid-template-columns:1fr;gap:22px}.sum{order:-1}}
+</style>
+<script src="/tracking.js"></script>
+</head>
+<body class="inner">
+<header class="head"><a href="/" aria-label="NorthBound Weekends home"><img src="/logo-sm.webp" width="288" height="400" alt="NorthBound Weekends"></a><div class="head-r"><div class="tag1">ONE BORDER. <span class="pink">ONE WILD NIGHT.</span></div><div class="tag2">WINDSOR CANADA</div></div></header>
+<main class="wrap pay">
+<a id="back" class="alt" href="/packages">&larr; Change my booking</a>
+<h1 id="head">Almost <span class="pink">booked.</span></h1>
+<div class="cols" id="cols" hidden>
+<form id="form" novalidate>
+<h2>Lead guest</h2>
+<label>Full name<input id="name" autocomplete="name" maxlength="120" required></label>
+<label>Email<input id="email" type="email" autocomplete="email" maxlength="160" required></label>
+<label>Mobile number<input id="phone" type="tel" autocomplete="tel" maxlength="25" required></label>
+<h2>Payment</h2>
+<div id="wallets" hidden></div><div class="or" id="or" hidden>or pay by card</div>
+<div id="card"></div>
+<p id="err" role="alert" hidden></p>
+<small>All sales are final. Everyone must be 19+ on check-in day with valid ID and border documents. <a href="/faq#policy" target="_blank" rel="noopener">Booking policy</a></small>
+<button class="btn" id="submit" disabled>Loading&hellip;</button>
+<button type="button" class="alt" id="hosted">Trouble paying? Use Stripe&rsquo;s secure page</button>
+</form>
+<aside class="sum" aria-label="Your booking"><h2>Your booking</h2><dl id="rows"></dl><p class="due"><span>Total</span><b id="due"></b></p><p id="held"></p></aside>
+</div>
+<p id="gone" hidden>Choose your package and date to start a booking.</p>
+</main>
+<script>(function(){
+'use strict';
+const $=id=>document.getElementById(id);
+let o=null;try{o=JSON.parse(sessionStorage.getItem('nb_order'))}catch(e){}
+const usd=c=>'$'+(c/100).toFixed(c%100?2:0)+' USD';
+const day=v=>new Date(v+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+const left=()=>o.expiresAt*1000-Date.now();
+function gone(title,text){$('cols').hidden=true;$('head').textContent=title;$('gone').textContent=text;$('gone').hidden=false;$('back').textContent='Choose a package';$('back').href='/packages'}
+if(!o||!o.secret)return gone('Let’s get you booked.','Choose your package and date to start a booking.');
+if(left()<30000)return gone('Your held room timed out.','You haven’t been charged. Please choose your package again.');
+
+const sel={id:'weekend-'+o.nights+'n-'+o.guests+'g',packageName:o.packageName,price:o.fullCents/100,value:o.dueCents/100,travelers:o.guests,checkIn:o.checkIn,coupon:o.promo};
+const paymentInfo=type=>{try{NBTrack.addPaymentInfo(sel,o.session,type)}catch(e){}};
+for(const [k,v] of [['Check in',day(o.checkIn)],['Check out',day(o.checkOut)],['Package',o.packageName],o.promo&&['Price',usd(o.fullCents)],o.promo&&[o.promo,o.promoLabel]].filter(Boolean)){const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v;$('rows').append(a,b)}
+$('due').textContent=usd(o.dueCents);
+$('held').textContent='We’re holding your room until '+new Date(o.expiresAt*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+'.';
+$('back').href='/checkout-cancelled?hold='+encodeURIComponent(o.hold)+'&guests='+o.guests;
+$('cols').hidden=false;
+setTimeout(()=>{if(!busy)gone('Your held room timed out.','You haven’t been charged. Please choose your package again.')},Math.max(0,left()));
+
+let busy=false,actions=null;
+const label=()=>{$('submit').disabled=busy||!settled||!actions;$('submit').textContent=busy?'Processing…':settled&&actions?'Pay '+usd(o.dueCents):'Loading…'};
+const fail=text=>{$('err').textContent=text||'';$('err').hidden=!text;if(text)$('err').scrollIntoView({block:'center',behavior:'smooth'})};
+
+// Stripe wants international format. Ten digits is a US or Canadian number.
+function intl(v){const plus=/^\s*\+/.test(v),d=v.replace(/\D/g,'');return plus&&d.length>7&&d.length<16?'+'+d:d.length===10?'+1'+d:d.length===11&&d[0]==='1'?'+'+d:''}
+function guest(){
+ const name=$('name').value.trim(),email=$('email').value.trim(),phone=intl($('phone').value);
+ if(!name){$('name').focus();throw new Error('Please enter the lead guest’s full name.')}
+ if(!/^\S+@\S+\.\S+$/.test(email)){$('email').focus();throw new Error('Please check the email address. Your confirmation goes there.')}
+ if(!phone){$('phone').focus();throw new Error('Please check the mobile number. Outside the US and Canada, start with + and the country code.')}
+ return{name,email,phone};
+}
+const saveName=name=>fetch('/api/guest',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hold:o.hold,name})}).catch(()=>{});
+async function pay(options){
+ busy=true;label();fail('');
+ try{
+  const r=await actions.confirm(options); // on success Stripe sends the guest to the confirmation page
+  if(r&&r.type==='error')throw new Error(r.error&&r.error.message||'');
+  return;
+ }catch(e){fail(e.message||'That payment didn’t go through. Please try again or use another card.');try{NBTrack.checkoutError('payment: '+e.message)}catch(x){}}
+ busy=false;label();
+}
+$('form').addEventListener('submit',async e=>{
+ e.preventDefault();if(busy||!actions)return;
+ let g;try{g=guest()}catch(x){return fail(x.message)}
+ busy=true;label();await saveName(g.name);
+ pay({email:g.email,phoneNumber:g.phone});
+});
+
+// Same booking on Stripe's own page, for anyone our form doesn't work for.
+let switching=false;
+async function useStripePage(){
+ if(busy||switching)return;switching=true;$('hosted').disabled=true;$('hosted').textContent='Opening Stripe’s secure page…';
+ try{
+  let rep='';try{rep=localStorage.getItem('nb_rep')||''}catch(e){}
+  const r=await(await fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:o.checkIn,nights:o.nights,guests:o.guests,promo:o.promo,rep:o.rep||rep,previousHold:o.hold,hosted:true})})).json();
+  if(!r.url)throw new Error(r.error);
+  try{sessionStorage.setItem('nb_hold',r.hold);sessionStorage.removeItem('nb_order')}catch(e){}
+  location.href=r.url;
+ }catch(e){switching=false;$('hosted').disabled=false;$('hosted').textContent='Try Stripe’s secure page again';fail(e.message&&!/fetch|JSON|token/i.test(e.message)?e.message:'Checkout didn’t open. Please try again.')}
+}
+$('hosted').onclick=useStripePage;
+let cardReady=false,settled=false;
+const ready=()=>{if(cardReady&&actions){settled=true;label()}};
+const broken=why=>{if(settled)return;settled=true;console.error('Payment form:',why);try{NBTrack.checkoutError('payment form did not load')}catch(e){}useStripePage()};
+setTimeout(()=>broken('timed out'),20000);
+
+const js=document.createElement('script');
+js.src='https://js.stripe.com/endive/stripe.js';
+js.onerror=()=>broken('blocked');
+js.onload=async()=>{
+ try{
+  const checkout=Stripe(o.key).initCheckoutElementsSdk({clientSecret:o.secret,elementsOptions:{appearance:{theme:'night',variables:{colorPrimary:'#ff64ce',colorBackground:'#0d0817',colorText:'#ffffff',colorDanger:'#ff9aa9',borderRadius:'9px',fontSizeBase:'16px'}}}});
+  const card=checkout.createPaymentElement({layout:'tabs',wallets:{applePay:'never',googlePay:'never',link:'never'},fields:{billingDetails:{email:'never',phone:'never'}}});
+  card.on('change',e=>{if(e.complete)paymentInfo('card')});
+  card.on('loaderror',e=>broken(e.error&&e.error.message));
+  card.on('ready',()=>{cardReady=true;ready()});
+  card.mount('#card');
+  const w=checkout.createExpressCheckoutElement({buttonHeight:50,paymentMethods:{applePay:'always',googlePay:'always',link:'never'}});
+  const wallet=e=>e&&e.expressPaymentType||'wallet';
+  try{w.on('click',e=>{paymentInfo(wallet(e));if(e&&e.resolve)e.resolve({})})}catch(e){}
+  w.on('availablepaymentmethodschange',e=>{const any=!!(e&&e.paymentMethods&&Object.values(e.paymentMethods).some(v=>v===true||v&&v.available));$('or').hidden=!any});
+  w.on('confirm',async e=>{if(busy||!actions)return;paymentInfo(wallet(e));const name=$('name').value.trim();if(name)await saveName(name);pay({expressCheckoutConfirmEvent:e})});
+  $('wallets').hidden=false;w.mount('#wallets');
+  const r=await checkout.loadActions();
+  if(r.type!=='success')throw new Error(r.error&&r.error.message||'could not start');
+  const total=r.actions.getSession().total.total;
+  if(!total.amount||total.minorUnitsAmount!==o.dueCents)throw new Error('total does not match');
+  if(settled)return;
+  actions=r.actions;ready();
+ }catch(e){broken(e.message)}
+};
+document.head.append(js);
+})();
+</script>
+</body>
+</html>
